@@ -1,0 +1,19 @@
+name: Probe
+on:
+  workflow_dispatch:
+    inputs:
+      urls: { description: "URLs to fetch, one per line", required: true }
+      max: { description: "Characters of each reply to print", default: "1500" }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node scripts/probe.mjs
+        env:
+          PROBE: ${{ inputs.urls }}
+          PROBE_MAX: ${{ inputs.max }}
+          TOMORROW_KEY: ${{ secrets.TOMORROW_KEY }}
