@@ -5,6 +5,9 @@ import { initAccuracy, renderAccuracy, accData } from "./accuracy.js";
 import { weightsBy, biasFor, bestHours, nudge } from "./best.js";
 import { wicon } from "./icons.js";
 import { NOW_STATIONS, fetchObsNow } from "./stations.js";
+import { initClimate, climateFor, showClimate, renderClimate } from "./climateview.js";
+import { normalFor, aqiBand } from "./climo.js";
+import { fetchAir } from "./air.js";
 
 const HOURS = 30;
 const DAYS = 5;
@@ -43,7 +46,7 @@ applyProxy();
 // ---------- Formatting ----------
 export const D = (d, digits = 0) => { if (!isNum(d)) return "—"; const v = state.units === "F" ? d : d * 5 / 9; const r = +v.toFixed(digits); return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r).toFixed(digits) + "°"; };
 export const A = (d, digits = 1) => !isNum(d) ? "—" : (state.units === "F" ? d : d * 5 / 9).toFixed(digits) + "°";
-const W = mph => !isNum(mph) ? "—" : state.units === "F" ? Math.round(mph) + " mph" : Math.round(mph * 1.609) + " km/h";
+export const W = mph => !isNum(mph) ? "—" : state.units === "F" ? Math.round(mph) + " mph" : Math.round(mph * 1.609) + " km/h";
 const P = p => !isNum(p) ? "—" : Math.round(p) + "%";
 const wetAmt = inch => isNum(inch) && inch >= 0.005;
 const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
@@ -154,6 +157,8 @@ async function loadAll(force = false) {
   if (state.obs?.loc !== loc.id) state.obs = null;
   renderAll();
   // What the stations read right now (Vallejo and Napa only): shown as "now" and used to nudge the next hours.
+  if (state.air?.key !== `${loc.lat},${loc.lon}`) state.air = null;
+  fetchAir(loc, controller.signal).then(a => { if (run === state.run) { state.air = { ...a, key: `${loc.lat},${loc.lon}` }; renderAll(); } }).catch(() => {});
   if (NOW_STATIONS[loc.id]) fetchObsNow(loc.id, { signal: controller.signal }).then(o => { if (run === state.run && o) { state.obs = { ...o, loc: loc.id }; renderAll(); } });
   let pending = 0;
   const flush = () => { if (!pending++) requestAnimationFrame(() => { pending = 0; if (run === state.run) renderAll(); }); };
@@ -188,6 +193,7 @@ export function renderAll() {
   renderHeader();
   renderStatus();
   renderBest();
+  renderAir();
   renderCards();
   renderAverage();
   renderDaily();
@@ -199,6 +205,22 @@ function renderHeader() {
   document.querySelectorAll(".preset").forEach(b => b.setAttribute("aria-pressed", String(PRESETS[b.dataset.preset].name === state.loc.name)));
   $("unitBtn").textContent = state.units === "F" ? "°F" : "°C";
   document.title = "Weather · " + state.loc.name;
+}
+
+// Air quality now, the peak for today and tomorrow, and the next 48 hours as a strip of bars.
+function renderAir() {
+  const a = state.air, sec = $("secAir");
+  if (!sec) return;
+  sec.hidden = !a;
+  if (!a) return;
+  const tz = state.loc.tz, b = aqiBand(a.aqi), today = dayKey(Date.now(), tz);
+  const now = Math.floor(Date.now() / 3600e3) * 3600e3, hrs = a.hours.filter(h => h.t >= now).slice(0, 48);
+  const top = Math.max(100, ...hrs.map(h => h.aqi));
+  const d0 = a.days.find(d => d.key === today), d1 = a.days.find(d => d.key > today);
+  const peak = (d, name) => d ? `${name} peaks at <b>${Math.round(d.max)}</b> (${esc(aqiBand(d.max).short || aqiBand(d.max).label)})` : "";
+  $("air").innerHTML = `<div class="air-now"><span class="air-num" style="background:${b.color}">${Math.round(a.aqi)}</span><div><div class="air-word">${esc(b.label)}</div><div class="sub2">US Air Quality Index${a.main ? ` · mostly ${esc(a.main)}` : ""}${isNum(a.pm25) ? ` · PM2.5 ${a.pm25.toFixed(1)} µg/m³` : ""}</div></div></div>
+    <div class="air-bars" role="img" aria-label="Air quality for the next 48 hours">${hrs.map(h => `<i style="height:${Math.max(8, h.aqi / top * 100).toFixed(0)}%;background:${aqiBand(h.aqi).color}" title="${esc(fmtDay(h.t, tz))} ${esc(fmtHour(h.t, tz))}: AQI ${Math.round(h.aqi)}"></i>`).join("")}</div>
+    <div class="air-foot"><span>Next 48 hours</span><span>${[peak(d0, "Today"), peak(d1, "Tomorrow")].filter(Boolean).join(" · ")}</span></div>`;
 }
 
 function renderStatus() {
@@ -359,7 +381,11 @@ function renderBest() {
     const pop = wmean(ds.map(([id, x]) => [id, x.pop]), wr), qpf = wmean(ds.map(([id, x]) => [id, x.qpf]), wa);
     const rain = isNum(pop) && pop > RAIN_SHOW_POP ? avgRainStart(ok, d.key, i === 0 ? nowHour : null, wt) : null;
     const d0 = localHourStart(d.key, 7, tz), d1 = localHourStart(d.key, 19, tz);
-    const wind = wmean(ok.map(s => { const v = state.results[s.id].data.hourly.filter(h => h.t >= Math.max(d0, i === 0 ? nowHour : 0) && h.t < d1).map(h => h.wind).filter(isNum); return [s.id, v.length ? Math.max(...v) : null]; }), ww);
+    // Peak daytime wind and gust: each source corrected for running too windy or too calm here, then blended.
+    const peak = (k, fix) => s => { const v = state.results[s.id].data.hourly.filter(h => h.t >= Math.max(d0, i === 0 ? nowHour : 0) && h.t < d1).map(h => h[k]).filter(isNum); return [s.id, v.length ? Math.max(0, Math.max(...v) - fix(s.id)) : null]; };
+    const wind = wmean(ok.map(peak("wind", id => B?.wind(id, i) ?? 0)), ww);
+    let gust = wmean(ok.map(peak("gust", id => B?.gust(id, i) ?? 0)), W(i, "gust") || ww);
+    if (isNum(gust) && isNum(wind)) gust = Math.max(gust, wind);
     // Humidity range for the rest of the day (lowest–highest), weighted toward the best humidity sources.
     const wu = W(i, "humidity");
     const hr0 = Math.max(localHourStart(d.key, 0, tz), i === 0 ? nowHour : 0), hr1 = localHourStart(d.key, 23, tz) + 3600e3;
@@ -368,13 +394,18 @@ function renderBest() {
     const spread = wstd(ds.map(([id, x]) => [id, x.hi]), wh);
     const conf = !isNum(spread) ? null : spread <= 1.5 ? "High" : spread <= 3 ? "Medium" : "Low";
     const cat = isNum(pop) && pop >= 50 ? "rain" : mode(ds.map(([, x]) => x.cat));
-    return { d, i, hi, lo, pop, qpf, rain, wind, humMin, humMax, spread, conf, cat };
+    return { d, i, hi, lo, pop, qpf, rain, wind, gust, humMin, humMax, spread, conf, cat };
   });
   const t = dayInfo[0];
+  // Today against the 30-year normal for the date (Vallejo and Napa; see the Climate tab).
+  const todayKey = dayKey(Date.now(), tz), nm = trackedLocs() ? normalFor(climateFor(state.loc.id), todayKey) : null;
+  state.bestDay = { loc: state.loc.id, key: todayKey, hi: t.hi, lo: t.lo };
+  const off = (v, n) => { const d = Math.round(v) - Math.round(n); return d === 0 ? "normal" : `${Math.abs(state.units === "F" ? d : Math.round(d * 5 / 9))}° ${d > 0 ? "above" : "below"}`; };
+  const climo = nm && isNum(t.hi) && isNum(nm[0]) ? `<a class="best-climo" href="#climate" title="Normal (1991–2020 average) for this date. Tap for the Climate tab.">Normal ${T(nm[0])} / ${T(nm[1])} · high ${off(t.hi, nm[0])}${isNum(t.lo) && isNum(nm[1]) ? `, low ${off(t.lo, nm[1])}` : ""} ›</a>` : "";
   // "Usually within X°": the miss the Best forecast's highs stayed inside on 3 days out of 4 at
   // each range (same day, 1 and 2+ days ahead). Replaces the agreement label once there's a record.
-  const typ = [0, 1, 2].map(L => bestTypical(days, { locs, lead: L }));
-  const within = i => { const y = typ[Math.min(i, 2)]; return y && isNum(y.hi) ? { y, txt: A(Math.max(0.5, Math.round(y.hi * 2) / 2)).replace(".0", "") } : null; };
+  const typ = [0, 1, 2, 3, 4, 5].map(L => bestTypical(days, { locs, lead: L }));
+  const within = i => { let y = null; for (let L = Math.min(i, 5); L >= 0 && !y; L--) y = typ[L]; return y && isNum(y.hi) ? { y, txt: A(Math.max(0.5, Math.round(y.hi * 2) / 2)).replace(".0", "") } : null; };
   const withinTitle = (w, x) => `On 3 days out of 4, the high has been within ${w.txt} at this range (last ${w.y.n} scored days${isNum(w.y.lo) ? `; lows within ${A(Math.max(0.5, Math.round(w.y.lo * 2) / 2)).replace(".0", "")}` : ""}).${x.conf ? ` Sources agree: ${x.conf.toLowerCase()} (±${A(x.spread)}).` : ""}`;
   const sure = (x, long) => { const w = within(x.i); return w ? `<span class="conf" title="${esc(withinTitle(w, x))}">${long ? `high usually within ${w.txt}` : "±" + w.txt}</span>` : x.conf ? `<span class="conf conf-${x.conf.toLowerCase()}" title="How closely the most accurate sources agree on the high (±${A(x.spread)})">${x.conf}${long ? " confidence" : ""}</span>` : ""; };
   // "Now" is what the stations read when there's a fresh reading; otherwise the blend for this hour.
@@ -397,12 +428,14 @@ function renderBest() {
         <div class="best-kicker">Best forecast · today${trackedLocs() ? "" : " · tuned on Vallejo + Napa"}</div>
         <div class="best-temps"><span class="i" aria-hidden="true">${wicon(t.cat, night && isNum(cur))}</span>${isNum(cur) ? `<span class="hi" title="${esc(nowTitle)}">${T(cur)}</span><span class="hl"><span title="Today's high">↑ ${T(t.hi)}</span><span title="Today's low">↓ ${T(t.lo)}</span></span>` : `<span class="hi">${T(t.hi)}</span><span class="lo">${T(t.lo)}</span>`}</div>
         <div class="cond">${esc(catLabel(t.cat, false))}${isNum(cur) ? " today" : ""}${sure(t, true) ? " · " + sure(t, true) : ""}</div>
+        ${climo}
       </div>
       <div class="best-pills">
         ${pill(`💧 ${P(t.pop)} chance of rain`, "Rain chance, weighted toward the sources best at rain chances lately")}
         ${t.rain ? pill(`🌧️ ${t.rain.now ? "raining now" : "starts ~" + esc(fmtTime(t.rain.t, tz))}`, `Weighted toward the sources best at rain timing (${t.rain.n} of ${t.rain.of} sources call for rain)`) : ""}
         ${wetAmt(t.qpf) ? pill(`☔ ${R(t.qpf)}`, "Rain total, weighted toward the sources best at amounts") : ""}
-        ${isNum(t.wind) ? pill(`💨 up to ${W_(t.wind)}`, "Peak daytime wind, weighted toward the sources best at wind") : ""}
+        ${isNum(t.wind) ? pill(`💨 up to ${W_(t.wind)}${gusty(t.wind, t.gust) ? `, gusts ${W_(t.gust)}` : ""}`, "Peak daytime wind and strongest gust, weighted toward the sources best at each and corrected for how windy they have run here") : ""}
+        ${state.air ? pill(`<i class="aqdot" style="background:${aqiBand(state.air.aqi).color}"></i>AQI ${Math.round(state.air.aqi)} · ${esc(aqiBand(state.air.aqi).short || aqiBand(state.air.aqi).label)}`, "Air quality right now (US Air Quality Index). Details are just below.") : ""}
         ${isNum(t.humMin) ? pill(`Humidity ${Math.round(t.humMin)}–${Math.round(t.humMax)}%`, "Lowest to highest humidity for the rest of today, weighted toward the sources best at humidity") : ""}
       </div>
     </div>
@@ -412,7 +445,7 @@ function renderBest() {
         <div class="bh-i" aria-hidden="true">${wicon(r.cat, isNightHour(r.t, tz))}</div>
         <div class="bh-v">${T(k === 0 ? cur : r.temp)}</div>
         <div class="bh-p">${isNum(r.pop) && r.pop >= 20 ? "💧" + Math.round(r.pop) + "%" : "&nbsp;"}</div>
-        <div class="bh-w" title="Wind">${isNum(r.wind) ? `${Math.round(state.units === "F" ? r.wind : r.wind * 1.609)}<small> ${state.units === "F" ? "mph" : "km/h"}</small>` : "&nbsp;"}</div>
+        <div class="bh-w" title="${gusty(r.wind, r.gust) ? `Wind ${W_(r.wind)}, gusting to ${W_(r.gust)}` : "Wind"}">${isNum(r.wind) ? `${Math.round(state.units === "F" ? r.wind : r.wind * 1.609)}${gusty(r.wind, r.gust) ? `<small> G</small>${Math.round(state.units === "F" ? r.gust : r.gust * 1.609)}` : `<small> ${state.units === "F" ? "mph" : "km/h"}</small>`}` : "&nbsp;"}</div>
         <div class="bh-q">${rainLevel(r.qpf) ? `${R(r.qpf, false)}${state.units === "F" ? "″" : " mm"}<span class="bh-l">${RAIN_WORD[rainLevel(r.qpf)]}</span><i class="bh-bar"></i>` : "&nbsp;"}</div>
       </div>`).join("")}</div>
     <div class="best-rows" role="list" aria-label="Best forecast by day">${dayInfo.map(x => `
@@ -423,14 +456,14 @@ function renderBest() {
         <div class="br-bar" title="Low to high, placed along the range for all ${dayInfo.length} days">${isNum(x.lo) && isNum(x.hi) ? `<i style="left:${pos(x.lo)}%;right:${100 - pos(x.hi)}%;background:linear-gradient(90deg,hsl(${tempHue(x.lo)} 85% 62%),hsl(${tempHue(x.hi)} 85% 62%))"></i>` : ""}${x.i === 0 && isNum(cur) ? `<b style="left:${pos(cur)}%" title="Now"></b>` : ""}</div>
         <div class="br-hi" title="High">${T(x.hi)}</div>
         <div class="br-c">${sure(x, false)}</div>
-        ${isNum(x.pop) && x.pop >= 20 || x.rain || wetAmt(x.qpf) ? `<div class="br-r">💧 ${P(x.pop)}${wetAmt(x.qpf) ? ` · ☔ ${R(x.qpf)}` : ""}${x.rain ? ` · 🌧️ ${x.rain.now ? "raining now" : "from ~" + esc(fmtTime(x.rain.t, tz))}` : ""}</div>` : ""}
+        ${(() => { const bits = [isNum(x.pop) && x.pop >= 20 || x.rain || wetAmt(x.qpf) ? `💧 ${P(x.pop)}` : "", wetAmt(x.qpf) ? `☔ ${R(x.qpf)}` : "", x.rain ? `🌧️ ${x.rain.now ? "raining now" : "from ~" + esc(fmtTime(x.rain.t, tz))}` : "", isNum(x.gust) && x.gust >= 25 ? `💨 gusts ${W_(x.gust)}` : ""].filter(Boolean); return bits.length ? `<div class="br-r">${bits.join(" · ")}</div>` : ""; })()}
       </div>`).join("")}</div>
     <div class="best-foot">
       ${rec ? `<a class="best-track" href="#accuracy" title="See the Best forecast report card">Track record: <b>${rec.score.toFixed(1)}</b> average score over ${rec.n} scored ${locs.length > 1 ? "forecasts" : "days"} · #${rec.rank} of ${rec.of} ›</a>` : ""}
       <details class="best-from">
         <summary>Built from the most accurate sources (last ${Math.min(14, full.size)} scored days)</summary>
         <ul>${obs ? `<li class="bmore">Now: measured at ${esc(obs.names.join(", "))} ${esc(ago(obs.at))}.${hr.delta ? ` The next few hours are nudged ${hr.delta > 0 ? "up" : "down"} ${A(Math.abs(hr.delta))} to match.` : ""}</li>` : ""}
-        ${B?.any ? `<li class="bmore">Temperatures are corrected for each source's recent habit of running warm or cold here.</li>` : ""}
+        ${B?.any ? `<li class="bmore">Temperatures are corrected for each source's recent habit of running warm or cold here, and wind for running too windy or too calm.</li>` : ""}
         ${leaders.map(({ e, L }) => `<li><span class="bel">${ELEMENTS[e].label}</span><span class="bsrc">${esc(srcShort(L.id))}</span><span class="berr">${ERR_WORD[ELEMENTS[e].fmt]} ${fmtErr(e, L.err)}</span></li>`).join("")}
         ${leaders.length < Object.keys(ELEMENTS).length ? `<li class="bmore">${Object.keys(ELEMENTS).filter(e => !leaders.some(x => x.e === e)).map(e => ELEMENTS[e].label).join(", ")}: not enough data yet, so those use all sources equally.</li>` : ""}</ul>
       </details>
@@ -442,6 +475,8 @@ const RAIN_WORD = ["", "Light", "Moderate", "Heavy"];
 // Colour for a temperature (°F): blue when cold through green to red when hot.
 const tempHue = f => Math.round(Math.max(0, Math.min(240, 240 - (f - 30) * 240 / 70)));
 const isNightHour = (t, tz) => { const h = localHour(t, tz); return h < 7 || h >= 18; };
+// Worth showing a gust: at least 15 mph and clearly above the steady wind.
+const gusty = (wind, gust) => isNum(gust) && gust >= 15 && (!isNum(wind) || gust >= wind + 5);
 const W_ = mph => !isNum(mph) ? "—" : state.units === "F" ? Math.round(mph) + " mph" : Math.round(mph * 1.609) + " km/h";
 
 // Average rain start for a local day: each source's first rainy hour that day, averaged.
@@ -735,7 +770,7 @@ $("settings").addEventListener("close", () => {
 });
 
 // ---------- Tabs ----------
-const TABS = { forecast: ["tabForecast", "viewForecast"], accuracy: ["tabAccuracy", "viewAccuracy"], radar: ["tabRadar", "viewRadar"], nfl: ["tabNFL", "viewNFL"], stadiums: ["tabStadiums", "viewStadiums"] };
+const TABS = { forecast: ["tabForecast", "viewForecast"], accuracy: ["tabAccuracy", "viewAccuracy"], climate: ["tabClimate", "viewClimate"], radar: ["tabRadar", "viewRadar"], nfl: ["tabNFL", "viewNFL"], stadiums: ["tabStadiums", "viewStadiums"] };
 let radarMod = null, nflMod = null, stMod = null;
 function showTab(name) {
   if (!TABS[name]) name = "forecast";
@@ -745,6 +780,7 @@ function showTab(name) {
   if (location.hash !== hash) history.replaceState(null, "", hash || location.pathname + location.search);
   if (name === "accuracy") renderAccuracy();
   else if (name === "forecast") renderAll();
+  if (name === "climate") showClimate();
   if (name === "radar") (radarMod ||= import("./radar.js")).then(m => m.showRadar());
   if (name === "nfl") (nflMod ||= import("./nfl.js")).then(m => m.showNFL());
   if (name === "stadiums") (stMod ||= import("./stadiumsview.js")).then(m => m.showStadiums());
@@ -759,8 +795,8 @@ function setLocation(loc) {
   loadAll();
 }
 document.querySelectorAll(".preset").forEach(b => b.addEventListener("click", () => setLocation({ ...PRESETS[b.dataset.preset] })));
-$("refreshBtn").addEventListener("click", () => { loadAll(true); initAccuracy().then(renderAll); if (!$("viewNFL").hidden) nflMod?.then(m => m.showNFL(true)); if (!$("viewStadiums").hidden) stMod?.then(m => m.showStadiums(true)); });
-$("unitBtn").addEventListener("click", () => { state.units = state.units === "F" ? "C" : "F"; store.set("wc.units", state.units); renderAll(); renderAccuracy(); });
+$("refreshBtn").addEventListener("click", () => { loadAll(true); initAccuracy().then(renderAll); initClimate(true).then(() => { renderAll(); renderClimate(); }); if (!$("viewNFL").hidden) nflMod?.then(m => m.showNFL(true)); if (!$("viewStadiums").hidden) stMod?.then(m => m.showStadiums(true)); });
+$("unitBtn").addEventListener("click", () => { state.units = state.units === "F" ? "C" : "F"; store.set("wc.units", state.units); renderAll(); renderAccuracy(); renderClimate(); });
 document.querySelectorAll("#avgMode button").forEach(b => b.addEventListener("click", () => { state.avgMode = b.dataset.mode; store.set("wc.avgMode", state.avgMode); renderAll(); }));
 $("geoBtn").addEventListener("click", () => {
   if (!navigator.geolocation) return alert("Location isn't available in this browser.");
@@ -810,7 +846,8 @@ document.addEventListener("click", e => { if (!e.target.closest(".search")) sug.
 
 // ---------- Go ----------
 loadAll();
-initAccuracy().then(() => { recentCache = null; renderAll(); });
+initAccuracy().then(() => { recentCache = null; renderAll(); renderClimate(); });
+initClimate().then(() => renderAll());
 showTab(location.hash.slice(1) || "forecast");
 addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS[h]) { showTab(h); scrollTo(0, 0); } });
 setInterval(() => { if (document.visibilityState === "visible") loadAll(); }, REFRESH_MS);

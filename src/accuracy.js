@@ -1,11 +1,11 @@
 // Accuracy tab: reads data/scores.json, data/status.json and the saved 6am forecasts written by the daily job.
 import { SOURCES, PRESETS, isNum, mean, dayKey } from "./sources.js";
 import { dayScore, rating, PSEUDO, bestRecord } from "./skill.js";
-import { state, store, $, esc, T, D, A, R, fmtTime, fmtDayLong, lineChart, cvt, srcName, srcShort, isSelected, toggleSel, selColor, badge, renderAll } from "./app.js";
+import { state, store, $, esc, T, D, A, R, W, fmtTime, fmtDayLong, lineChart, cvt, srcName, srcShort, isSelected, toggleSel, selColor, badge, renderAll } from "./app.js";
 
 const TZ = "America/Los_Angeles";
 const LOC_IDS = ["vallejo", "napa"];
-const LEAD_NAMES = { 0: "Same day", 1: "1 day ahead", 2: "2 days ahead" };
+const LEAD_NAMES = { 0: "Same day", 1: "1 day ahead", 2: "2 days ahead", 3: "3 days ahead", 4: "4 days ahead", 5: "5 days ahead" };
 const acc = { scores: null, status: null, today: null, problem: null, loading: null, loaded: false, loc: null, period: "all", lead: 0, snaps: {} };
 export const accData = () => acc;
 
@@ -83,6 +83,9 @@ function aggregate(days, id) {
     rain: c, rainRight: rows.length ? (c.hit + c.none) / rows.length : null,
     timing: hits.length ? mean(hits.map(s => Math.abs(s.timing))) : null,
     timingBias: hits.length ? mean(hits.map(s => s.timing)) : null,
+    windMAE: mean(rows.map(s => s.windMae)), windBias: mean(rows.map(s => s.windBias)),
+    gustMAE: abs("gustErr"), gustBias: mean(rows.map(s => s.gustErr)),
+    humMAE: mean(rows.map(s => s.humMae)), humBias: mean(rows.map(s => s.humBias)),
   };
 }
 const scoreBadge = v => { const g = rating(v); return g ? `<span class="badge b-${g.key}" title="${g.label}"><i></i>${Math.round(v)}</span>` : `<span class="miss">—</span>`; };
@@ -124,7 +127,7 @@ function renderBestTrack(loc) {
   const el = $("accBest");
   if (!el) return;
   const locs = locsFor(loc), ids = SOURCES.map(s => s.id), days = acc.scores?.days || [];
-  const recs = [0, 1, 2].map(lead => bestRecord(days, { locs, lead, ids }));
+  const recs = [0, 1, 2, 3, 4, 5].map(lead => bestRecord(days, { locs, lead, ids }));
   const r = recs[0];
   if (!r) { el.innerHTML = `<div class="panel"><p class="empty" style="margin:0">${days.length ? "The Best forecast hasn't been scored yet. Its first score appears the morning after its first full day." : emptyMsg()}</p></div>`; return; }
   const g = rating(r.score), unit = locs.length > 1 ? "forecasts" : "days";
@@ -262,7 +265,7 @@ function renderRecent(loc) {
     return `<div class="panel daycard">
       <h3>${esc(fmtDayLong(d.windowStart, TZ))}${locsFor(loc).length > 1 ? " · " + esc(locName(d.loc)) : ""}</h3>
       ${d.partial ? `<div class="obsline">⚠️ Forecast was set late (${esc(fmtTime(d.setAt, TZ))}), so this only covers ${esc(fmtTime(d.windowStart, TZ))} onward and isn't counted in the long-term scoreboard.</div>` : ""}
-      <div class="obsline">Actual at ${stn}: high <b>${T(o.hi)}</b>, low <b>${T(o.lo)}</b> · ${rainObs}</div>
+      <div class="obsline">Actual at ${stn}: high <b>${T(o.hi)}</b>, low <b>${T(o.lo)}</b> · ${rainObs}${isNum(o.gustMax) ? ` · peak gust ${W(o.gustMax)}` : ""}</div>
       <div class="legend fva-legend" id="fvaL${k}"></div>
       <div class="chart" id="fva${k}"></div>
       <details class="srcs"${wide() && (k === 0 || locsFor(loc).length > 1 && k === 1) ? " open" : ""}><summary>All sources for this day</summary>
@@ -327,17 +330,24 @@ function renderLongTerm(loc) {
   const ids = allIds(days);
   const ranked = ids.map(id => ({ id, a: aggregate(days, id) })).filter(r => r.a.n).sort((a, b) => (b.a.score ?? -1) - (a.a.score ?? -1));
   const bias = v => isNum(v) ? `${D(v, 1)} <span class="miss">${Math.abs(v) < 0.5 ? "" : v > 0 ? "warm" : "cold"}</span>` : "—";
+  const mph = v => !isNum(v) ? "—" : (state.units === "F" ? v : v * 1.609).toFixed(1);
+  const lean = (v, hi, lo, min = 0.5) => !isNum(v) ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)} <span class="miss">${Math.abs(v) < min ? "" : v > 0 ? hi : lo}</span>`;
+  const wu = state.units === "F" ? "mph" : "km/h";
   let rank = 0;
   $("accOverall").innerHTML = `<thead><tr><th>#</th><th style="text-align:left">Source</th><th>Score</th><th>Days</th>
       <th title="Average size of the high-temperature miss">High miss</th><th title="Average signed high miss: + runs warm, − runs cold">High bias</th><th>Highs ±3°F</th>
       <th>Low miss</th><th>Low bias</th><th>Lows ±3°F</th><th>Hourly miss</th>
-      <th>Rain right</th><th title="Hits / misses / false alarms">Hit · Miss · False</th><th title="Average gap between forecast and actual rain start, for hits">Rain timing</th><th title="0 is perfect">Brier</th></tr></thead><tbody>` +
+      <th>Rain right</th><th title="Hits / misses / false alarms">Hit · Miss · False</th><th title="Average gap between forecast and actual rain start, for hits">Rain timing</th><th title="0 is perfect">Brier</th>
+      <th title="Average hourly wind miss">Wind miss (${wu})</th><th title="Average signed wind miss: + too windy, − too calm">Wind lean</th><th title="Average miss on the day's strongest gust">Gust miss (${wu})</th><th title="+ gusts forecast too strong, − too weak">Gust lean</th>
+      <th title="Average hourly humidity miss, in percentage points">Humidity miss</th><th title="+ too humid, − too dry">Humidity lean</th></tr></thead><tbody>` +
     ranked.map(r => { const a = r.a, ps = isPseudo(r.id); if (!ps) rank++; return `<tr class="${ps ? "blendrow" : ""}${!ps && rank === 1 ? " rank1" : ""}"><td data-label="#">${ps ? "" : rank}</td>${nameCell(r.id).replace("</th>", scoreBar(a.score) + "</th>")}${td("Score", scoreBadge(a.score))}${td("Days", a.n)}
       ${td("High miss", A(a.hiMAE))}${td("High bias", bias(a.hiBias), "x")}${td("Highs ±3°F", pct(a.hi3.ok, a.hi3.n), "x")}
       ${td("Low miss", A(a.loMAE))}${td("Low bias", bias(a.loBias), "x")}${td("Lows ±3°F", pct(a.lo3.ok, a.lo3.n), "x")}${td("Hourly miss", A(a.mae))}
       ${td("Rain right", isNum(a.rainRight) ? Math.round(a.rainRight * 100) + "%" : "—")}${td("Hit · Miss · False", `${a.rain.hit} · ${a.rain.miss} · ${a.rain.false}`, "x")}
       ${td("Rain timing", isNum(a.timing) ? "±" + a.timing.toFixed(1) + "h" + (Math.abs(a.timingBias) >= 0.5 ? ` <span class="miss">${a.timingBias > 0 ? "late" : "early"}</span>` : "") : "—", "x")}
-      ${td("Brier", isNum(a.brier) ? a.brier.toFixed(2) : "—", "x")}</tr>`; }).join("") + `</tbody>`;
+      ${td("Brier", isNum(a.brier) ? a.brier.toFixed(2) : "—", "x")}
+      ${td("Wind miss", mph(a.windMAE), "x")}${td("Wind lean", lean(isNum(a.windBias) ? a.windBias * (state.units === "F" ? 1 : 1.609) : null, "windy", "calm"), "x")}${td("Gust miss", mph(a.gustMAE), "x")}${td("Gust lean", lean(isNum(a.gustBias) ? a.gustBias * (state.units === "F" ? 1 : 1.609) : null, "strong", "weak", 1), "x")}
+      ${td("Humidity miss", isNum(a.humMAE) ? a.humMAE.toFixed(1) + " pts" : "—", "x")}${td("Humidity lean", lean(a.humBias, "humid", "dry", 1), "x")}</tr>`; }).join("") + `</tbody>`;
   $("accOverall").classList.toggle("allcols", !!acc.allCols);
   $("accMore").textContent = acc.allCols ? "Fewer numbers" : "All numbers";
   if (!acc.seasonSet) { acc.seasonSet = true; $("accSeasonBox").open = wide(); }

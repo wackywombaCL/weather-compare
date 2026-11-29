@@ -1,7 +1,7 @@
 // Daily forecast logger + scorer. Runs in GitHub Actions (see .github/workflows/daily.yml).
 //
-// 1. SET (6am Pacific): save every source's hourly forecast for three 24-hour windows
-//    (6am→6am): today (lead 0), tomorrow (lead 1) and the day after (lead 2), for each location.
+// 1. SET (6am Pacific): save every source's hourly forecast for six 24-hour windows
+//    (6am→6am): today (lead 0) through five days ahead (lead 5), for each location.
 //    Two extra "sources" are saved too: the plain average of all sources and the smart
 //    (accuracy-weighted) average, so we can see whether they beat the individual sources.
 // 2. SCORE: once a window has ended, pull the NWS station observations and score each source:
@@ -10,6 +10,7 @@
 //    send phone notifications for problems, for rainy days and a weekly scorecard (Sundays).
 // 4. TRIM (about monthly): move old scored days to data/history/ and delete old saved forecasts
 //    (scripts/trim.mjs), so the app's files stay small.
+// 5. CLIMATE: refresh data/climate.json (scripts/climate.mjs) for the Climate tab.
 //
 // Usage: node scripts/daily.mjs            (normal; only sets the forecast between 6 and 10am Pacific)
 //        FORCE=true node scripts/daily.mjs (set today's forecast now, whatever the time)
@@ -20,12 +21,14 @@ import path from "node:path";
 import { SOURCES, PRESETS, isRainyHour, setRequestInit, setKeyProvider, getJSON, dayKey, localHour, localHourStart, isNum, mean, mode, cToF } from "../src/sources.js";
 import { recentScores, smartWeights, PSEUDO_NAMES, elementSkill, elementWeights, BEST_MIN_DAYS, bestRecord, rating, BEST_METHOD } from "../src/skill.js";
 import { trimHistory } from "./trim.mjs";
+import { refreshClimate } from "./climate.mjs";
 import { computeBias, biasFor, nudge, BIAS_DAYS } from "../src/best.js";
 import { LOCAL_STATIONS, RAIN_EXTRA, robustMean, fetchObsNow } from "../src/stations.js";
 
 export const TZ = "America/Los_Angeles";
 export const SET_HOUR = 6;
-export const LEADS = [0, 1, 2];
+export const LEADS = [0, 1, 2, 3, 4, 5];
+const LEAD_WORD = ["today", "tomorrow", "day after", "3 days out", "4 days out", "5 days out"];
 const LOCATIONS = [PRESETS.vallejo, PRESETS.napa];
 // Observation stations to try first; the nearest NWS stations for the point are tried after these.
 // Vallejo has no NWS station of its own; Napa County Airport (KAPC) is ~7.5 mi away, much closer
@@ -56,7 +59,7 @@ export function windowFor(dateKey) {
 // Compact hourly storage: arrays indexed by hour from `start`.
 function pack(hours, start, end) {
   const n = Math.round((end - start) / 3600e3);
-  const temp = Array(n).fill(null), pop = Array(n).fill(null), cat = Array(n).fill(null), qpf = Array(n).fill(null), wind = Array(n).fill(null), hum = Array(n).fill(null);
+  const temp = Array(n).fill(null), pop = Array(n).fill(null), cat = Array(n).fill(null), qpf = Array(n).fill(null), wind = Array(n).fill(null), hum = Array(n).fill(null), gust = Array(n).fill(null);
   for (const h of hours) {
     const i = Math.round((h.t - start) / 3600e3);
     if (i < 0 || i >= n) continue;
@@ -64,14 +67,15 @@ function pack(hours, start, end) {
     qpf[i] = isNum(h.qpf) ? Math.round(h.qpf * 1000) / 1000 : null;
     wind[i] = isNum(h.wind) ? Math.round(h.wind) : null;
     hum[i] = isNum(h.humidity) ? Math.round(h.humidity) : null;
+    gust[i] = isNum(h.gust) ? Math.round(h.gust) : null;
   }
-  return { start, temp, pop, cat, ...(qpf.some(isNum) ? { qpf } : {}), ...(wind.some(isNum) ? { wind } : {}), ...(hum.some(isNum) ? { hum } : {}) };
+  return { start, temp, pop, cat, ...(qpf.some(isNum) ? { qpf } : {}), ...(wind.some(isNum) ? { wind } : {}), ...(hum.some(isNum) ? { hum } : {}), ...(gust.some(isNum) ? { gust } : {}) };
 }
 export function unpack(p) {
   if (!p) return [];
   if (Array.isArray(p.hours)) return p.hours; // old format
   const out = [];
-  p.temp.forEach((t, i) => { if (isNum(t)) out.push({ t: p.start + i * 3600e3, temp: t, pop: p.pop[i], cat: p.cat[i], qpf: p.qpf?.[i] ?? null, wind: p.wind?.[i] ?? null, humidity: p.hum?.[i] ?? null }); });
+  p.temp.forEach((t, i) => { if (isNum(t)) out.push({ t: p.start + i * 3600e3, temp: t, pop: p.pop[i], cat: p.cat[i], qpf: p.qpf?.[i] ?? null, wind: p.wind?.[i] ?? null, humidity: p.hum?.[i] ?? null, gust: p.gust?.[i] ?? null }); });
   return out;
 }
 function summarize(hours) {
@@ -79,7 +83,8 @@ function summarize(hours) {
   const pops = hours.map(h => h.pop).filter(isNum);
   const rainHour = hours.find(isRainyHour);
   const q = hours.map(h => h.qpf).filter(isNum);
-  return { qpfTotal: q.length ? Math.round(q.reduce((a, b) => a + b, 0) * 100) / 100 : null, hi: temps.length ? r1(Math.max(...temps)) : null, lo: temps.length ? r1(Math.min(...temps)) : null,
+  const g = hours.map(h => h.gust).filter(isNum);
+  return { ...(g.length >= 6 ? { gustMax: Math.round(Math.max(...g)) } : {}), qpfTotal: q.length ? Math.round(q.reduce((a, b) => a + b, 0) * 100) / 100 : null, hi: temps.length ? r1(Math.max(...temps)) : null, lo: temps.length ? r1(Math.min(...temps)) : null,
            maxPop: pops.length ? Math.max(...pops) : null, rainStart: rainHour ? rainHour.t : null, nh: hours.length };
 }
 
@@ -105,7 +110,9 @@ function blend(entries, weights) {
     const wind = ww.length ? ww.reduce((s, h) => s + h.wind * h.w, 0) / ww.reduce((s, h) => s + h.w, 0) : null;
     const hw = hs.filter(h => isNum(h.humidity));
     const humidity = hw.length ? hw.reduce((s, h) => s + h.humidity * h.w, 0) / hw.reduce((s, h) => s + h.w, 0) : null;
-    out.push({ t, temp, pop, qpf, wind, humidity, cat: wetShare >= 0.5 ? "rain" : mode(hs.map(h => h.cat)) });
+    const gw = hs.filter(h => isNum(h.gust));
+    const gust = gw.length ? gw.reduce((s, h) => s + h.gust * h.w, 0) / gw.reduce((s, h) => s + h.w, 0) : null;
+    out.push({ t, temp, pop, qpf, wind, humidity, gust, cat: wetShare >= 0.5 ? "rain" : mode(hs.map(h => h.cat)) });
   }
   return out;
 }
@@ -121,7 +128,7 @@ function sourceEntry(s, d, leads, from0 = null) {
     if (L === 0 && from0 != null && from0 - coverStart > REPAIR_MAX_LATE) continue;   // too late to count for today
     const from = L === 0 && from0 != null ? Math.max(coverStart, from0) : coverStart;
     const hours = d.hourly.filter(h => h.t >= from && h.t < end);
-    if (hours.length < (s.maxLead != null ? 20 : 6)) continue;   // doesn't forecast that far out hour by hour
+    if (hours.length < (s.maxLead != null || L >= 3 ? 20 : 6)) continue;   // doesn't forecast that far out hour by hour
     entry.leads[L] = { ...summarize(hours), dayPop: d.daily[date]?.pop ?? null, ...pack(hours, coverStart, end) };
   }
   return entry;
@@ -143,7 +150,7 @@ export async function repairForecast(snap, now, log) {
         if (!Object.keys(entry.leads).length) return;
         Lc.sources[s.id] = { ...entry, repaired: now };
         fixed.push({ source: s.id, loc: loc.id, leads: Object.keys(entry.leads) });
-        log(`  ${loc.id}/${s.id}: recovered (${Object.keys(entry.leads).map(L => ["today", "tomorrow", "day after"][L]).join(", ")})`);
+        log(`  ${loc.id}/${s.id}: recovered (${Object.keys(entry.leads).map(L => LEAD_WORD[L]).join(", ")})`);
       } catch (e) { log(`  ${loc.id}/${s.id}: still failing (${e.message})`); }
     }));
   }
@@ -181,7 +188,8 @@ export async function setForecast(dateKey, now, log, scores) {
         let weights = null;
         if (pid === "smart") {
           const rs = recentScores(scores.days, { locs: [loc.id], lead: L, n: 14 });
-          weights = smartWeights(rs.scores, okIds) || smartWeights(recentScores(scores.days, { locs: [loc.id], lead: 0, n: 14 }).scores, okIds);
+          weights = smartWeights(rs.scores, okIds);
+          for (let k = L - 1; k >= 0 && !weights; k--) weights = smartWeights(recentScores(scores.days, { locs: [loc.id], lead: k, n: 14 }).scores, okIds);
           if (weights) entry.weights = { ...(entry.weights || {}), [L]: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, Math.round(v * 100) / 100])) };
         }
         const hours = blend(entries, weights);
@@ -213,13 +221,13 @@ function wavg(pairs, w) {
 function buildBest(Lc, okIds, leads, scores, locId, obsNow = null) {
   const full = new Set(scores.days.filter(d => d.loc === locId && (d.lead ?? 0) === 0 && !d.partial).map(d => d.date));
   if (full.size < BEST_MIN_DAYS) return null;
-  const sk0 = elementSkill(scores.days, { locs: [locId], lead: 0, n: 14 }).skill;
+  const skAll = LEADS.map(L => elementSkill(scores.days, { locs: [locId], lead: L, n: 14 }).skill);
   const B = biasFor(scores.bias, locId);
   const entry = { ok: true, leads: {}, from: {}, ...(B.any ? { method: BEST_METHOD } : {}) };
   for (const L of LEADS) {
-    const skL = elementSkill(scores.days, { locs: [locId], lead: L, n: 14 }).skill;
-    const W = el => elementWeights(skL, el, okIds) || elementWeights(sk0, el, okIds);
-    const w = { high: W("high"), low: W("low"), temp: W("temp"), rain: W("rain"), timing: W("timing"), amount: W("amount"), wind: W("wind"), humidity: W("humidity") };
+    // Weights from this range's own record; a range without enough checked days borrows the nearest shorter one.
+    const W = el => { for (let k = L; k >= 0; k--) { const w = elementWeights(skAll[k], el, okIds); if (w) return w; } return null; };
+    const w = { high: W("high"), low: W("low"), temp: W("temp"), rain: W("rain"), timing: W("timing"), amount: W("amount"), wind: W("wind"), humidity: W("humidity"), gust: W("gust") };
     const per = okIds.filter(id => Lc.sources[id].leads[L]).map(id => [id, Lc.sources[id].leads[L], unpack(Lc.sources[id].leads[L])]);
     if (per.length < 2) continue;
     const byT = new Map();
@@ -231,7 +239,8 @@ function buildBest(Lc, okIds, leads, scores, locId, obsNow = null) {
       const wetShare = wavg(hs.map(([id, h]) => [id, isRainyHour(h) ? 1 : 0]), rw) ?? 0;
       hours.push({
         t, temp: wavg(hs.map(([id, h]) => [id, h.temp - B.hour(id, L, t, TZ)]), w.temp), pop: wavg(hs.map(([id, h]) => [id, h.pop]), w.rain),
-        qpf: wavg(hs.map(([id, h]) => [id, h.qpf]), w.amount || w.rain), wind: wavg(hs.map(([id, h]) => [id, h.wind]), w.wind), humidity: wavg(hs.map(([id, h]) => [id, h.humidity]), w.humidity),
+        qpf: wavg(hs.map(([id, h]) => [id, h.qpf]), w.amount || w.rain), wind: wavg(hs.map(([id, h]) => [id, isNum(h.wind) ? Math.max(0, h.wind - B.wind(id, L)) : null]), w.wind), humidity: wavg(hs.map(([id, h]) => [id, h.humidity]), w.humidity),
+        gust: wavg(hs.map(([id, h]) => [id, isNum(h.gust) ? Math.max(0, h.gust - B.gust(id, L)) : null]), w.gust || w.wind),
         cat: wetShare >= 0.5 ? "rain" : mode(hs.map(([, h]) => h.cat)),
       });
     }
@@ -264,6 +273,17 @@ async function refreshBias(scores, dataDir, now) {
     const m = new Map(unpack(p).map(h => [h.t, h.temp]));
     return d.obs.hours.map((_, k) => m.get(d.windowStart + k * 3600e3) ?? null);
   };
+  // Days scored before wind direction-of-miss and gusts were saved: fill those in from the saved forecasts.
+  for (const d of use) for (const [id, sc] of Object.entries(d.src)) {
+    if (!sc.ok || "windBias" in sc) continue;
+    const p = snaps[d.setDate || d.date]?.locations?.[d.loc]?.sources?.[id]?.leads?.[d.lead ?? 0];
+    if (!p) continue;
+    const win = { start: d.windowStart, end: d.windowEnd }, hours = unpack(p).filter(h => h.t >= win.start && h.t < win.end);
+    const diff = (k, o) => hours.map(h => { const v = o?.[Math.round((h.t - win.start) / 3600e3)]; return isNum(v) && isNum(h[k]) ? h[k] - v : null; }).filter(isNum);
+    const wd = diff("wind", d.obs.wind), hd = diff("humidity", d.obs.hum);
+    sc.windBias = wd.length >= 6 ? r1(mean(wd)) : null;
+    sc.humBias = hd.length >= 6 ? r1(mean(hd)) : null;
+  }
   scores.bias = { updated: now, days: BIAS_DAYS, table: computeBias(use, forecastOf) };
 }
 
@@ -293,6 +313,7 @@ async function stationObs(id, win) {
         temp: isNum(p.temperature?.value) && p.temperature?.qualityControl !== "X" ? cToF(p.temperature.value) : null,
         precip: isNum(p.precipitationLastHour?.value) ? p.precipitationLastHour.value : null, // mm
         wind: isNum(p.windSpeed?.value) ? p.windSpeed.value / 1.609 : null,                   // km/h -> mph
+        gust: isNum(p.windGust?.value) ? p.windGust.value / 1.609 : null,                     // km/h -> mph
         hum: isNum(p.relativeHumidity?.value) ? p.relativeHumidity.value : null,             // %
         text: p.textDescription || "",
     present: (p.presentWeather || []).map(w => w.weather || w.rawString || ""),
@@ -348,6 +369,9 @@ export function summarizeObs(obs, win) {
     hours,
     wind,
     hum,
+    // Peak gust of the day: the strongest gust any report carried (stations only report a gust
+    // when it is gusty), or the strongest steady wind if none did.
+    gustMax: (v => v.length ? Math.round(Math.max(...v)) : null)(inWin.map(o => o.gust ?? o.wind).filter(isNum)),
   };
 }
 
@@ -383,7 +407,11 @@ export function scoreSource(fc, ob, win) {
     timing: rain === "hit" ? r1((sm.rainStart - ob.rainStart) / 3600e3) : null, // + = forecast too late, - = too early
     qpf: sm.qpfTotal,                                                       // forecast rain total (in)
     windMae: wdiffs.length >= 6 ? r1(mean(wdiffs.map(Math.abs))) : null,    // hourly wind miss (mph)
+    windBias: wdiffs.length >= 6 ? r1(mean(wdiffs)) : null,                 // + = forecast too windy
     humMae: hdiffs.length >= 6 ? r1(mean(hdiffs.map(Math.abs))) : null,     // hourly humidity miss (% points)
+    humBias: hdiffs.length >= 6 ? r1(mean(hdiffs)) : null,                  // + = forecast too humid
+    gust: sm.gustMax ?? null,                                               // forecast peak gust (mph)
+    gustErr: isNum(sm.gustMax) && isNum(ob.gustMax) ? r1(sm.gustMax - ob.gustMax) : null,
     qpfErr: isNum(sm.qpfTotal) && isNum(ob.precipIn) ? Math.round((sm.qpfTotal - ob.precipIn) * 100) / 100 : null,
   };
 }
@@ -437,6 +465,7 @@ export async function getObservations(loc, win) {
     hours: per("hours", ROBUST.temp),
     wind: per("wind", ROBUST.wind),
     hum: per("hum", ROBUST.hum),
+    gustMax: robustMean(parts.map(p => p.ob.gustMax), 12) ?? baseOb.gustMax,
     parts: Object.fromEntries(parts.map(p => [p.st.id, { hi: p.ob.hi, lo: p.ob.lo }])),
     rainStation: rainIds.join("+"),
   };
@@ -596,6 +625,9 @@ export async function run({ dataDir, now = Date.now(), force = false, log = cons
   let trimmed = false;
   try { const t = await trimHistory({ dataDir, scores, today, log }); trimmed = t.moved > 0; }
   catch (e) { problems.push(`History trim failed: ${e.message}`); }
+  // 5. CLIMATE record for the Climate tab (official daily values, normals, records, air-quality log)
+  try { await refreshClimate({ dataDir, now, log }); }
+  catch (e) { log(`Climate record not updated: ${e.message}`); }
   for (const s of SOURCES) scores.sources[s.id] = { name: s.name, short: s.short, group: s.group || null };
   for (const [id, name] of Object.entries(PSEUDO_NAMES)) scores.sources[id] = { name, short: { avg: "Average", smart: "Smart avg", best: "Best" }[id], group: "blend" };
   scores.version = 2;

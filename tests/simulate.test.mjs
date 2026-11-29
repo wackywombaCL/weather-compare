@@ -44,7 +44,7 @@ globalThis.fetch = async (url) => {
       for (let t = Math.floor(s / H) * H + 53 * 60e3; t < e; t += H) {
         const r = isRain(t) || isRain(t - 53 * 60e3 + H - 1);
         const rr = isRain(t);
-        feats.push({ properties: { timestamp: iso(t), temperature: { value: (truth(t) + (Math.sin(t / 7e6) * 0.8) - 32) * 5 / 9, qualityControl: "V" }, precipitationLastHour: { value: rr ? 1.2 : 0 }, windSpeed: { value: 12 + 6 * Math.sin(t / 2e7) }, relativeHumidity: { value: 72 + 8 * Math.sin(t / 3e7) }, textDescription: rr ? "Light Rain" : "Clear", presentWeather: rr ? [{ weather: "rain" }] : [] } });
+        feats.push({ properties: { timestamp: iso(t), temperature: { value: (truth(t) + (Math.sin(t / 7e6) * 0.8) - 32) * 5 / 9, qualityControl: "V" }, precipitationLastHour: { value: rr ? 1.2 : 0 }, windSpeed: { value: 12 + 6 * Math.sin(t / 2e7) }, windGust: { value: new Date(t).getUTCHours() === 22 ? 32.18 : null }, relativeHumidity: { value: 72 + 8 * Math.sin(t / 3e7) }, textDescription: rr ? "Light Rain" : "Clear", presentWeather: rr ? [{ weather: "rain" }] : [] } });
       }
       return j({ features: feats.reverse() });
     }
@@ -53,7 +53,7 @@ globalThis.fetch = async (url) => {
     const m0 = localHourStart(dayKey(now, TZ), 0, TZ);
     const hours = Array.from({ length: 168 }, (_, i) => m0 + i * H);
     return j({ timezone: TZ, current: { time: now / 1000, temperature_2m: truth(now), relative_humidity_2m: 70, apparent_temperature: truth(now), is_day: 1, weather_code: 1, wind_speed_10m: 5, wind_direction_10m: 200 },
-      hourly: { time: hours.map(t => t / 1000), temperature_2m: hours.map(t => truth(t) + SRC.om.bias), precipitation_probability: hours.map(t => isRain(t, SRC.om.shift) ? 70 : 5), weather_code: hours.map(t => isRain(t, SRC.om.shift) ? 63 : 2), precipitation: hours.map(t => isRain(t, SRC.om.shift) ? 0.05 : 0), wind_speed_10m: hours.map(() => 5), is_day: hours.map(() => 1) },
+      hourly: { time: hours.map(t => t / 1000), temperature_2m: hours.map(t => truth(t) + SRC.om.bias), precipitation_probability: hours.map(t => isRain(t, SRC.om.shift) ? 70 : 5), weather_code: hours.map(t => isRain(t, SRC.om.shift) ? 63 : 2), precipitation: hours.map(t => isRain(t, SRC.om.shift) ? 0.05 : 0), wind_speed_10m: hours.map(() => 5), wind_gusts_10m: hours.map(() => 14), is_day: hours.map(() => 1) },
       daily: { time: [0, 1, 2, 3, 4, 5, 6].map(i => (m0 + i * 24 * H) / 1000), weather_code: Array(7).fill(2), temperature_2m_max: Array(7).fill(68), temperature_2m_min: Array(7).fill(47), precipitation_probability_max: Array(7).fill(10) } });
   }
   if (u.host === "api.met.no") {
@@ -84,6 +84,21 @@ check("every finished day is scored for both cities and all three leads", () => 
     if (i >= 1) assert.ok(get(dk(i), loc, 1), `lead 1 ${dk(i)} ${loc}`);
     if (i >= 2) assert.ok(get(dk(i), loc, 2), `lead 2 ${dk(i)} ${loc}`);
   }
+});
+check("forecasts made 3 and 4 days ahead are scored too, for sources that reach that far", () => {
+  const d3 = get(dk(3), "napa", 3), d4 = get(dk(4), "napa", 4);
+  assert.ok(d3 && d4, "leads 3 and 4 scored");
+  assert.ok(d4.src.m_gfs?.ok && d4.src.nws?.ok, "models and NWS forecast 4 days out");
+  assert.ok(!d3.src.metno, "Yr's hour-by-hour forecast stops short of 3 days");
+  assert.equal(d4.setDate, dk(0));
+});
+check("peak gusts and which way wind and humidity miss are scored", () => {
+  const d = get(dk(4), "napa"), s = d.src;
+  assert.equal(d.obs.gustMax, 20, "strongest reported gust (32 km/h)");
+  assert.equal(s.m_gfs.gust, 14); assert.equal(s.m_gfs.gustErr, -6);
+  assert.ok(s.m_gfs.windBias < 0 && Math.abs(s.m_gfs.windBias) <= s.m_gfs.windMae + 0.11, "GFS (5 mph) ran calmer than the 7 mph observed");
+  assert.ok(typeof s.metno.humBias === "number");
+  assert.ok(typeof scores.bias.table.napa[0].m_gfs.w === "number" && scores.bias.table.napa[0].m_gfs.w < 0, "wind lean saved for the Best forecast");
 });
 check("observed rain start is found (first rain: 3pm)", () => {
   const d = get(dk(1), "napa");

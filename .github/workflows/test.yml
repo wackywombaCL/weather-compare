@@ -36,3 +36,5 @@ jobs:
         run: node tests/best-record.test.mjs
       - name: History trim and weekly scorecard test
         run: node tests/trim.test.mjs
+      - name: Climate math
+        run: node tests/climo.test.mjs

@@ -547,3 +547,33 @@ tr.blendrow .sbar { background: var(--surface); }
 .br-c { text-align: right; }
 .br-c .conf { font-size: 11px; }
 .br-r { grid-column: 3 / -1; font-size: 12px; color: var(--text-2); }
+
+/* Climate tab */
+.cl-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 0; }
+@media (max-width: 640px) { .cl-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cl-tiles .bt-big { font-size: 19px; } }
+.cl-dep { font-size: 13px; font-weight: 650; letter-spacing: 0; padding: 1px 6px; border-radius: 999px; background: var(--surface); color: var(--text-2); vertical-align: 2px; white-space: nowrap; }
+.cl-dep.warm { color: #c2410c; background: color-mix(in srgb, #f97316 16%, var(--surface)); }
+.cl-dep.cool { color: #1d6fd1; background: color-mix(in srgb, #3b82f6 16%, var(--surface)); }
+@media (prefers-color-scheme: dark) { .cl-dep.warm { color: #fdba74; } .cl-dep.cool { color: #93c5fd; } }
+.cl-line { margin: 12px 0 0; font-size: 14px; color: var(--text-2); line-height: 1.5; }
+.cl-line b { color: var(--text); }
+.cl-list { list-style: none; margin: 12px 0 0; padding: 0; font-size: 14px; color: var(--text-2); display: grid; gap: 6px; line-height: 1.45; }
+.cl-list b { color: var(--text); }
+.cl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cl-nav { display: flex; gap: 6px; }
+.cl-nav .btn[disabled] { opacity: .35; cursor: default; }
+/* Air quality (Forecast tab) */
+.air-now { display: flex; align-items: center; gap: 12px; }
+.air-num { min-width: 52px; text-align: center; padding: 8px 10px; border-radius: 14px; color: #fff; font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.air-word { font-weight: 650; font-size: 16px; }
+.air-bars { display: flex; align-items: flex-end; gap: 2px; height: 46px; margin-top: 14px; }
+.air-bars i { flex: 1 1 0; border-radius: 2px 2px 0 0; min-width: 2px; opacity: .9; }
+.air-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
+.air-foot b { color: var(--text); }
+.aqdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
+.best-climo { display: inline-block; margin-top: 6px; font-size: 13.5px; color: inherit; opacity: .92; text-decoration: none; border-bottom: 1px dotted currentColor; }
+.best-on .best-climo { color: #fff; }
+/* Six tabs on a phone, and the longer "how far ahead" picker */
+@media (max-width: 640px) { .tab { font-size: 10.5px; } .tab .ti { width: 21px; height: 21px; } }
+#accLead { overflow-x: auto; scrollbar-width: none; }
+#accLead::-webkit-scrollbar { display: none; }

@@ -44,7 +44,14 @@ import { computeBias, biasFor, bestHours, nudge, leadOf, weightsBy } from "../sr
   assert.ok(!("best" in table.vallejo[0]), "blends are never corrected or used");
   assert.ok(Math.abs(B.hour("m_gfs", 0, t, loc.tz) - 4 * 5 / 6) < 0.11, "bias is the average miss, pulled slightly toward zero");
   assert.equal(B.hour("nws", 0, t, loc.tz), 0); assert.ok(Math.abs(B.hi("m_gfs", 0) - 3.3) < 0.11); assert.equal(B.hi("nope", 2), 0);
-  assert.equal(leadOf(NOW, NOW, loc.tz), 0); assert.equal(leadOf(NOW + 30 * H, NOW, loc.tz), 1); assert.equal(leadOf(NOW + 200 * H, NOW, loc.tz), 2);
+  assert.equal(leadOf(NOW, NOW, loc.tz), 0); assert.equal(leadOf(NOW + 30 * H, NOW, loc.tz), 1); assert.equal(leadOf(NOW + 80 * H, NOW, loc.tz), 3); assert.equal(leadOf(NOW + 200 * H, NOW, loc.tz), 5);
+  // Wind and gusts: a source that has run 4 mph too windy is pulled back; a range with no table borrows a shorter one.
+  const windy = scored.map(d => ({ ...d, src: { ...d.src, m_gfs: { ...d.src.m_gfs, windBias: 4.8, gustErr: 6 } } }));
+  const BW = biasFor({ table: computeBias(windy, () => null) }, "vallejo");
+  assert.equal(BW.wind("m_gfs", 0), 4); assert.equal(BW.gust("m_gfs", 4), 5); assert.equal(BW.wind("nws", 0), 0);
+  const wm = { nws: new Map([[t, { t, temp: 60, wind: 6, gust: 10 }]]), m_gfs: new Map([[t, { t, temp: 60, wind: 10, gust: 3 }]]) };
+  const bw = bestHours(wm, [t], { W: () => null, bias: BW, tz: loc.tz, now: NOW })[0];
+  assert.equal(bw.wind, 6); assert.equal(bw.gust, 5, "corrected gusts never go below zero");
   // Blend with equal weights: the warm source is pulled back before averaging.
   const maps = { nws: new Map([[t, { t, temp: 60, pop: 0 }]]), m_gfs: new Map([[t, { t, temp: 64, pop: 0 }]]) };
   const eq = () => null;

@@ -1,7 +1,7 @@
 // Shared weather-source adapters and helpers.
 // Used by the web page (src/app.js) and by the daily accuracy job (scripts/daily.mjs).
 // Every adapter returns temperatures in °F and wind in mph:
-//   { current, hourly: [{t, temp, pop, cat, night, text, wind}], daily: {"YYYY-MM-DD": {hi, lo, pop, cat, text}}, note, place? }
+//   { current, hourly: [{t, temp, pop, cat, night, text, wind, gust}], daily: {"YYYY-MM-DD": {hi, lo, pop, cat, text}}, note, place? }
 
 export const PRESETS = {
   vallejo: { id: "vallejo", name: "Vallejo, CA", lat: 38.1041, lon: -122.2566, tz: "America/Los_Angeles", country: "US" },
@@ -179,7 +179,7 @@ async function fetchOpenMeteo(loc, signal) {
   const q = new URLSearchParams({
     latitude: loc.lat, longitude: loc.lon,
     current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m",
-    hourly: "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day",
+    hourly: "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,is_day",
     daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum",
     temperature_unit: "fahrenheit", wind_speed_unit: "mph", precipitation_unit: "inch",
     timezone: loc.tz || "auto", timeformat: "unixtime", forecast_days: "7",
@@ -196,7 +196,7 @@ async function fetchOpenMeteo(loc, signal) {
   const h = j.hourly;
   const hourly = h.time.map((t, i) => {
     const [cat, text] = wmo(h.weather_code[i]);
-    return { t: t * 1000, temp: h.temperature_2m[i], pop: h.precipitation_probability[i], qpf: h.precipitation?.[i] ?? null, humidity: h.relative_humidity_2m?.[i] ?? null, cat, text, night: h.is_day[i] === 0, wind: h.wind_speed_10m[i] };
+    return { t: t * 1000, temp: h.temperature_2m[i], pop: h.precipitation_probability[i], qpf: h.precipitation?.[i] ?? null, humidity: h.relative_humidity_2m?.[i] ?? null, cat, text, night: h.is_day[i] === 0, wind: h.wind_speed_10m[i], gust: h.wind_gusts_10m?.[i] ?? null };
   });
   const daily = {};
   j.daily.time.forEach((t, i) => {
@@ -227,7 +227,7 @@ function fetchModelsOnce(loc, signal, group = MODELS) {
   const q = new URLSearchParams({
     latitude: loc.lat, longitude: loc.lon, models: group.map(m => m.model).join(","),
     current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m",
-    hourly: "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day",
+    hourly: "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,is_day",
     daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum",
     temperature_unit: "fahrenheit", wind_speed_unit: "mph", precipitation_unit: "inch",
     timezone: loc.tz || "auto", timeformat: "unixtime", forecast_days: "7",
@@ -265,12 +265,12 @@ function makeModelFetch(m, group = MODELS) {
       observedAt: (c.time || Date.now() / 1000) * 1000, kind: "model",
     };
     const h = j.hourly || {};
-    const T = pick(h, "temperature_2m") || [], PP = pick(h, "precipitation_probability") || [], WC = pick(h, "weather_code") || [], WS = pick(h, "wind_speed_10m") || [], QP = pick(h, "precipitation") || [], RH = pick(h, "relative_humidity_2m") || [], DAY = pick(h, "is_day") || h.is_day || [];
+    const T = pick(h, "temperature_2m") || [], PP = pick(h, "precipitation_probability") || [], WC = pick(h, "weather_code") || [], WS = pick(h, "wind_speed_10m") || [], QP = pick(h, "precipitation") || [], RH = pick(h, "relative_humidity_2m") || [], GU = pick(h, "wind_gusts_10m") || [], DAY = pick(h, "is_day") || h.is_day || [];
     let lastCode = null;
     const hourly = fillGaps((h.time || []).map((t, i) => {
       if (WC[i] != null) lastCode = WC[i];
       const [cat, text] = wmo(WC[i] ?? lastCode);
-      return { t: t * 1000, temp: T[i], pop: PP[i] ?? null, qpf: QP[i] ?? null, humidity: RH[i] ?? null, cat, text, night: DAY[i] === 0, wind: WS[i] };
+      return { t: t * 1000, temp: T[i], pop: PP[i] ?? null, qpf: QP[i] ?? null, humidity: RH[i] ?? null, cat, text, night: DAY[i] === 0, wind: WS[i], gust: GU[i] ?? null };
     }));
     if (!hourly.length) throw new Error("model returned no data");
     // With several models in one request, the "current" block is shared, so use each model's own current hour.
@@ -329,6 +329,17 @@ async function fetchNWS(loc, signal) {
     for (let k = 0; k < hrs; k++) qpfByHour.set(start + k * 3600e3, MM(v.value) / hrs);
   }
   if (qpfByHour.size) for (const h of hourly) h.qpf = qpfByHour.get(h.t) ?? null;
+  // Gusts: grid data again (km/h, one value per block of hours).
+  const gustByHour = new Map();
+  for (const v of grid?.properties?.windGust?.values || []) {
+    const [startS, dur] = String(v.validTime).split("/");
+    const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?)?/.exec(dur || "");
+    const hrs = Math.max(1, (+(m?.[1] || 0)) * 24 + (+(m?.[2] || 0)));
+    const start = Date.parse(startS);
+    if (!isNum(start) || !isNum(v.value)) continue;
+    for (let k = 0; k < hrs; k++) gustByHour.set(start + k * 3600e3, v.value / 1.609);
+  }
+  if (gustByHour.size) for (const h of hourly) h.gust = gustByHour.get(h.t) ?? null;
 
   const daily = {};
   for (const x of fc.properties.periods) {
@@ -385,7 +396,7 @@ async function fetchMetNo(loc, signal) {
     const amt = MM(nx?.details?.precipitation_amount);
     return {
       t: Date.parse(e.time), temp: cToF(d.air_temperature), wind: isNum(d.wind_speed) ? d.wind_speed * 2.23694 : null,
-      windDir: d.wind_from_direction, humidity: d.relative_humidity, pop: isNum(pop) ? pop : null,
+      windDir: d.wind_from_direction, gust: isNum(d.wind_speed_of_gust) ? d.wind_speed_of_gust * 2.23694 : null, humidity: d.relative_humidity, pop: isNum(pop) ? pop : null,
       cat: s.cat, night: s.night, text: s.text, hourly: !!e.data.next_1_hours,
       qpf: amt, // next 1 hour, or the next 6/12-hour block further out
     };
@@ -433,7 +444,7 @@ async function fetchVisualCrossing(loc, signal) {
     daily[d.datetime] = { hi: d.tempmax, lo: d.tempmin, pop: d.precipprob ?? null, qpf: d.precip ?? null, cat: dv.cat, text: dv.text };
     for (const h of d.hours || []) {
       const v = darkSkyIcon(h.icon, h.conditions);
-      hourly.push({ t: h.datetimeEpoch * 1000, temp: h.temp, pop: h.precipprob ?? null, qpf: h.precip ?? null, humidity: h.humidity ?? null, cat: v.cat, text: v.text, night: v.night, wind: h.windspeed });
+      hourly.push({ t: h.datetimeEpoch * 1000, temp: h.temp, pop: h.precipprob ?? null, qpf: h.precip ?? null, humidity: h.humidity ?? null, cat: v.cat, text: v.text, night: v.night, wind: h.windspeed, gust: h.windgust ?? null });
     }
   }
   return { current, hourly, daily, cost: j.queryCost, note: "Visual Crossing's model blend" };
@@ -471,7 +482,7 @@ async function fetchOWM(loc, signal) {
   const pts = (fc.list || []).map(x => {
     const w = x.weather?.[0] || {};
     const blk = (x.rain?.["3h"] ?? 0) + (x.snow?.["3h"] ?? 0);
-    return { t: x.dt * 1000, temp: x.main?.temp, pop: isNum(x.pop) ? Math.round(x.pop * 100) : null, qpf: MM(blk), humidity: x.main?.humidity ?? null, cat: owmCat(w.id), text: cap(w.description), night: x.sys?.pod === "n", wind: x.wind?.speed };
+    return { t: x.dt * 1000, temp: x.main?.temp, pop: isNum(x.pop) ? Math.round(x.pop * 100) : null, qpf: MM(blk), humidity: x.main?.humidity ?? null, cat: owmCat(w.id), text: cap(w.description), night: x.sys?.pod === "n", wind: x.wind?.speed, gust: x.wind?.gust ?? null };
   }).sort((a, b) => a.t - b.t);
   // The forecast starts at the next 3-hour step; start from current conditions so "now" isn't blank.
   const h0 = Math.floor(Date.now() / 3600e3) * 3600e3;
@@ -509,7 +520,7 @@ async function fetchPirate(loc, signal) {
   };
   const hourly = (j.hourly?.data || []).map(h => {
     const v = conv(h);
-    return { t: h.time * 1000, temp: h.temperature, pop: isNum(h.precipProbability) ? h.precipProbability * 100 : null, qpf: isNum(h.precipIntensity) ? h.precipIntensity : null, humidity: isNum(h.humidity) ? h.humidity * 100 : null, cat: v.cat, text: v.text, night: v.night, wind: h.windSpeed };
+    return { t: h.time * 1000, temp: h.temperature, pop: isNum(h.precipProbability) ? h.precipProbability * 100 : null, qpf: isNum(h.precipIntensity) ? h.precipIntensity : null, humidity: isNum(h.humidity) ? h.humidity * 100 : null, cat: v.cat, text: v.text, night: v.night, wind: h.windSpeed, gust: h.windGust ?? null };
   });
   const daily = {};
   for (const d of j.daily?.data || []) {
@@ -546,7 +557,7 @@ async function fetchTomorrow(loc, signal) {
     const v = h.values || {}, t = Date.parse(h.time);
     const [cat, text] = TIO[v.weatherCode] || ["cloudy", "—"];
     const qpf = v.rainAccumulation ?? v.rainIntensity;   // inches (imperial units)
-    return { t, temp: v.temperature, pop: v.precipitationProbability ?? null, qpf: isNum(qpf) ? qpf : null, cat, text, night: isNight(t), wind: v.windSpeed, windDir: v.windDirection, humidity: v.humidity, feels: v.temperatureApparent };
+    return { t, temp: v.temperature, pop: v.precipitationProbability ?? null, qpf: isNum(qpf) ? qpf : null, cat, text, night: isNight(t), wind: v.windSpeed, gust: v.windGust ?? null, windDir: v.windDirection, humidity: v.humidity, feels: v.temperatureApparent };
   });
   if (!hourly.length) throw new Error("no hourly data");
   const now = Date.now();
@@ -575,7 +586,7 @@ async function fetchWeatherAPI(loc, signal) {
   for (const fd of j.forecast?.forecastday || []) {
     const d = fd.day || {};
     daily[fd.date] = { hi: d.maxtemp_f, lo: d.mintemp_f, pop: pop(d), qpf: d.totalprecip_in ?? null, cat: catFromText(d.condition?.text), text: d.condition?.text };
-    for (const h of fd.hour || []) hourly.push({ t: h.time_epoch * 1000, temp: h.temp_f, pop: pop(h), qpf: h.precip_in ?? null, humidity: h.humidity ?? null, cat: catFromText(h.condition?.text), text: h.condition?.text, night: h.is_day === 0, wind: h.wind_mph });
+    for (const h of fd.hour || []) hourly.push({ t: h.time_epoch * 1000, temp: h.temp_f, pop: pop(h), qpf: h.precip_in ?? null, humidity: h.humidity ?? null, cat: catFromText(h.condition?.text), text: h.condition?.text, night: h.is_day === 0, wind: h.wind_mph, gust: h.gust_mph ?? null });
   }
   return { current, hourly, daily, note: "Free plan: 3-day forecast" };
 }
