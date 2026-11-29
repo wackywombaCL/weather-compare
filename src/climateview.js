@@ -116,13 +116,13 @@ export function renderClimate() {
 
   // ----- Rain season -----
   const seasonHTML = season ? `<section><h2>Rain season ${esc(season.label)}</h2>
-    <p class="hint">Rain since October 1, through ${esc(dayShort(season.last))}.</p>
+    <p class="hint">Rain since October 1, through ${esc(dayShort(season.last))}.${season.missing > 2 ? ` ${season.missing} days had no report, so the true total may be a little higher.` : ""}</p>
     <div class="panel">
       <div class="bt-tiles cl-tiles">
         ${tile(R(season.total), "so far this season")}
         ${tile(R(season.normalToDate), "normal to this date", isNum(season.pct) ? `<b>${pctWord(season.pct)}</b>` : "")}
         ${tile(R(season.normalSeason), "normal for a full season", `${Math.round(100 * season.total / season.normalSeason)}% of it in the bank`)}
-        ${season.prev ? tile(R(season.prev.atDate), `last season (${esc(season.prev.label)}) at this date`, `it finished with ${R(season.prev.total)}`) : ""}
+        ${season.prev ? tile(R(season.prev.atDate), `last season (${esc(season.prev.label)}) at this date`, `it finished with ${season.prev.missing > 5 ? "at least " : ""}${R(season.prev.total)}${season.prev.missing > 5 ? ` (${season.prev.missing} days not reported)` : ""}`) : ""}
       </div>
       <div class="legend" style="margin-top:14px"><span><span class="sw" style="background:var(--rain);height:4px"></span>This season</span><span><span class="sw dash2"></span>Normal</span></div>
       <div class="chart" id="clSeason"></div>

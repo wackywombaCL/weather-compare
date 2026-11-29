@@ -53,15 +53,15 @@ export function monthStats(c, ym) {
 export function seasonStats(c, today) {
   const one = start => {
     const end = addDay(`${+start.slice(0, 4) + 1}-10-01`, -1), series = [];
-    let cum = 0, ncum = 0, any = false, last = null;
+    let cum = 0, ncum = 0, any = false, last = null, missing = 0;
     const through = lastDay(c);
     for (let date = start; date <= end; date = addDay(date, 1)) {
       ncum += normalFor(c, date)?.[2] ?? 0;
       const o = c?.days?.[date];
-      if (through && date <= through) { if (isNum(o?.[2])) { cum += o[2]; any = true; } last = date; }
+      if (through && date <= through) { if (isNum(o?.[2])) { cum += o[2]; any = true; } else missing++; last = date; }
       series.push({ date, cum: through && date <= through ? cum : null, ncum });
     }
-    return { start, end, series, any, last, total: any ? cum : null, normalSeason: ncum };
+    return { start, end, series, any, last, missing, total: any ? cum : null, normalSeason: ncum };
   };
   const cur = one(seasonStart(today));
   if (!cur.any) return null;
@@ -70,7 +70,7 @@ export function seasonStats(c, today) {
   const prevAt = prev.any ? prev.series.find(p => p.date.slice(5) === cur.last.slice(5)) : null;
   return {
     ...cur, normalToDate: at.ncum, pct: at.ncum >= 0.1 ? 100 * cur.total / at.ncum : null,
-    prev: prev.any && isNum(prevAt?.cum) ? { atDate: prevAt.cum, total: prev.total, label: `${prev.start.slice(0, 4)}–${prev.end.slice(2, 4)}` } : null,
+    prev: prev.any && isNum(prevAt?.cum) ? { atDate: prevAt.cum, total: prev.total, missing: prev.missing, label: `${prev.start.slice(0, 4)}–${prev.end.slice(2, 4)}` } : null,
     label: `${cur.start.slice(0, 4)}–${cur.end.slice(2, 4)}`,
   };
 }

@@ -21,6 +21,7 @@ for (const s of SOURCES) {
     console.log(`    daily: ` + days.slice(0, 6).map(k => `${k} ${Math.round(d.daily[k].hi)}/${Math.round(d.daily[k].lo)} ${d.daily[k].pop == null ? "-" : Math.round(d.daily[k].pop)}% ${d.daily[k].qpf == null ? "" : d.daily[k].qpf.toFixed(2) + "in "}${d.daily[k].cat}`).join(" | "));
     const wet = next.filter(x => x.qpf > 0).slice(0, 3);
     console.log(`    rain amounts: ${h.some(x => x.qpf != null) ? (wet.length ? "first wet hours " + wet.map(x => `${fmt(x.t)} ${x.qpf.toFixed(2)}in`).join(", ") : "none expected") : "NOT PROVIDED"}`);
+    { const g = h.filter(x => x.gust != null && x.t > Date.now()); console.log(`    gusts: ${g.length ? `${g.length} hours, peak ${Math.round(Math.max(...g.map(x => x.gust)))} mph (steady wind peak ${Math.round(Math.max(...h.filter(x => x.t > Date.now() && x.wind != null).map(x => x.wind)))})` : "NOT PROVIDED"}; hour-by-hour reaches ${((h.at(-1).t - Date.now()) / 86400e3).toFixed(1)} days ahead`); }
     if (d.cost != null) console.log(`    request cost: ${d.cost} records`);
     if (dayKey(Date.now(), tz) !== days[0]) console.log(`    note: first daily entry is ${days[0]}, today is ${dayKey(Date.now(), tz)}`);
   } catch (e) {
@@ -65,7 +66,7 @@ if (PROXY_URL && process.env.ACCESS_CODE) {
     const got = await getObservations(l, win);
     if (!got) { console.log(`\n${l.name}: no observations`); continue; }
     const o = got.ob;
-    console.log(`\n${l.name} ${dayKey(win.start, TZ)} 6am→6am: ${got.station.id} (${got.station.name}${got.station.mi ? ", " + got.station.mi + " mi" : ""}) high ${o.hi}° low ${o.lo}° rain ${o.rained ? "yes " + (o.precipIn ?? "") + "in" : "no"}${o.parts ? " | per station: " + Object.entries(o.parts).map(([id, p]) => `${id} ${p.hi}/${p.lo}`).join(", ") : ""}`);
+    console.log(`\n${l.name} ${dayKey(win.start, TZ)} 6am→6am: ${got.station.id} (${got.station.name}${got.station.mi ? ", " + got.station.mi + " mi" : ""}) high ${o.hi}° low ${o.lo}° rain ${o.rained ? "yes " + (o.precipIn ?? "") + "in" : "no"} peak gust ${o.gustMax ?? "-"} mph${o.parts ? " | per station: " + Object.entries(o.parts).map(([id, p]) => `${id} ${p.hi}/${p.lo}`).join(", ") : ""}`);
   }
 }
 
