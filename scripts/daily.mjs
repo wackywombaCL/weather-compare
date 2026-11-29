@@ -465,7 +465,9 @@ export async function getObservations(loc, win) {
     hours: per("hours", ROBUST.temp),
     wind: per("wind", ROBUST.wind),
     hum: per("hum", ROBUST.hum),
-    gustMax: robustMean(parts.map(p => p.ob.gustMax), 12) ?? baseOb.gustMax,
+    // Peak gust: the strongest any of the stations measured (backyard gauges sit sheltered and
+    // read low), unless it stands more than 12 mph above the next one, which points to a bad sensor.
+    gustMax: (v => !v.length ? baseOb.gustMax : v.length > 1 && v[0] - v[1] > 12 ? v[1] : v[0])(parts.map(p => p.ob.gustMax).filter(isNum).sort((a, b) => b - a)),
     parts: Object.fromEntries(parts.map(p => [p.st.id, { hi: p.ob.hi, lo: p.ob.lo }])),
     rainStation: rainIds.join("+"),
   };
