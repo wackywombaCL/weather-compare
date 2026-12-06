@@ -412,6 +412,7 @@ tr.bestrow th { font-weight: 750; }
 .watch li { margin: 5px 0; }
 .watch a { font-weight: 700; }
 .watch.ok { font-size: 14px; }
+.watch .conf { font-size: 11px; white-space: nowrap; }
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 470px), 1fr)); gap: 12px; }
 .game { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--border); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
 .game.lvl-sig { border-left-color: var(--critical); }
