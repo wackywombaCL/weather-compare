@@ -38,3 +38,5 @@ jobs:
         run: node tests/trim.test.mjs
       - name: Climate math
         run: node tests/climo.test.mjs
+      - name: Feels-like math
+        run: node tests/feels.test.mjs

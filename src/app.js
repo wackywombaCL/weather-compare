@@ -8,6 +8,7 @@ import { NOW_STATIONS, fetchObsNow } from "./stations.js";
 import { initClimate, climateFor, showClimate, renderClimate } from "./climateview.js";
 import { normalFor, aqiBand } from "./climo.js";
 import { fetchAir } from "./air.js";
+import { feelsLike, FEELS_WORD } from "./feels.js";
 
 const HOURS = 30;
 const DAYS = 5;
@@ -247,7 +248,7 @@ function renderCards() {
     return `<div class="${cls}">${head}
       <div class="big"><span class="i" aria-hidden="true">${wicon(c.cat, c.night)}</span><span class="t">${T(c.temp)}</span></div>
       <div class="cond">${esc(c.text)}</div>
-      <div class="meta">Feels ${T(c.feels)} · ${P(c.humidity)} · ${W(c.wind)} ${esc(dir(c.windDir))}</div>
+      <div class="meta">Feels ${T(c.feels ?? feelsLike(c.temp, c.wind, c.humidity).v)} · ${P(c.humidity)} · ${W(c.wind)} ${esc(dir(c.windDir))}</div>
       <div class="meta">Today ${d ? `${T(d.hi)} / ${T(d.lo)}${d.partial ? "*" : ""}${wetAmt(d.qpf) ? ` · ☔ ${R(d.qpf)}` : ""}` : "—"} · <span title="${esc(r.data.note)}">${esc(ago(c.observedAt))}</span></div>
     </div>`;
   }).join("");
@@ -283,7 +284,7 @@ function renderAverage() {
     <div class="big"><span class="i" aria-hidden="true">${wicon(cat, night)}</span><span class="t">${T(wmean(cur.map(([id, c]) => [id, c.temp]), weights))}</span></div>
     <div class="cond">${esc(catLabel(cat, night))}</div>
     <div class="spread">Range ${T(Math.min(...temps))} to ${T(Math.max(...temps))}</div>
-    <div class="meta" style="margin-top:6px">Feels ${T(wmean(cur.map(([id, c]) => [id, c.feels]), weights))} · ${P(wmean(cur.map(([id, c]) => [id, c.humidity]), weights))} · ${W(wmean(cur.map(([id, c]) => [id, c.wind]), weights))}</div>`;
+    <div class="meta" style="margin-top:6px">Feels ${T(wmean(cur.map(([id, c]) => [id, c.feels ?? feelsLike(c.temp, c.wind, c.humidity).v]), weights))} · ${P(wmean(cur.map(([id, c]) => [id, c.humidity]), weights))} · ${W(wmean(cur.map(([id, c]) => [id, c.wind]), weights))}</div>`;
 
   const nowHour = Math.floor(Date.now() / 3600e3) * 3600e3;
   $("avgDays").innerHTML = nextDays(tz, DAYS).map((d, i) => {
@@ -365,8 +366,13 @@ function renderBest() {
   const { W, B, obs } = ctx, sk = W.skill;
   const grid = hourGrid(), hr = ctx.hours(grid);
   const nowHour = Math.floor(Date.now() / 3600e3) * 3600e3;
+  // Feels-like for every blended hour of the forecast days (wind chill when cold, heat index when hot).
+  const feelRows = ctx.hours(Array.from({ length: DAYS * 24 }, (_, k) => nowHour + k * 3600e3)).rows.filter(r => r && isNum(r.temp)).map(r => ({ ...r, f: feelsLike(r.temp, r.wind, r.humidity) }));
   const dayInfo = nextDays(tz, DAYS).map((d, i) => {
     const ds = ok.map(s => [s.id, state.results[s.id].data.daily[d.key]]).filter(([, x]) => x);
+    const fr = feelRows.filter(r => dayKey(r.t, tz) === d.key);
+    const chill = fr.filter(r => r.f.kind === "chill" && r.temp - r.f.v >= 3).reduce((a, r) => !a || r.f.v < a.f.v ? r : a, null);
+    const heat = fr.filter(r => r.f.kind === "heat" && r.f.v - r.temp >= 3).reduce((a, r) => !a || r.f.v > a.f.v ? r : a, null);
     const wh = W(i, "high"), wl = W(i, "low"), wr = W(i, "rain"), wa = W(i, "amount") || wr, wt = W(i, "timing") || wr, ww = W(i, "wind");
     // Highs and lows: each source corrected for its recent warm/cold bias, then blended.
     let hi = wmean(ds.map(([id, x]) => [id, isNum(x.hi) ? x.hi - (B?.hi(id, i) ?? 0) : null]), wh), lo = wmean(ds.map(([id, x]) => [id, isNum(x.lo) ? x.lo - (B?.lo(id, i) ?? 0) : null]), wl);
@@ -394,7 +400,7 @@ function renderBest() {
     const spread = wstd(ds.map(([id, x]) => [id, x.hi]), wh);
     const conf = !isNum(spread) ? null : spread <= 1.5 ? "High" : spread <= 3 ? "Medium" : "Low";
     const cat = isNum(pop) && pop >= 50 ? "rain" : mode(ds.map(([, x]) => x.cat));
-    return { d, i, hi, lo, pop, qpf, rain, wind, gust, humMin, humMax, spread, conf, cat };
+    return { d, i, hi, lo, pop, qpf, rain, wind, gust, humMin, humMax, spread, conf, cat, chill, heat };
   });
   const t = dayInfo[0];
   // Today against the 30-year normal for the date (Vallejo and Napa; see the Climate tab).
@@ -411,7 +417,8 @@ function renderBest() {
   // "Now" is what the stations read when there's a fresh reading; otherwise the blend for this hour.
   const cur = obs ? obs.temp : wmean(ok.map(s => [s.id, state.results[s.id].data.current.temp]), W(0, "temp")) ?? hr.rows[0]?.temp;
   const nowTitle = obs ? `Measured at ${obs.names.join(", ")} ${ago(obs.at)}` : "Right now, as the sources report it";
-  const strip = hr.rows.slice(0, 24).filter(r => r && isNum(r.temp));
+  const strip = hr.rows.slice(0, 24).filter(r => r && isNum(r.temp)).map((r, k) => { const base = k === 0 && isNum(cur) ? cur : r.temp, f = feelsLike(base, r.wind, r.humidity); return { ...r, f, fgap: isNum(f.v) ? Math.abs(f.v - base) : 0 }; });
+  const feelNow = strip[0]?.f ?? feelsLike(cur, null, null), feelRow = strip.some(r => r.f.kind && r.fgap >= 2);
   // Range bars: each day's low-to-high, placed along the coldest-to-warmest span of all the days.
   const span = dayInfo.flatMap(x => [x.lo, x.hi]).concat(isNum(cur) ? [cur] : []).filter(isNum), spanLo = Math.min(...span), spanHi = Math.max(...span);
   const pos = v => +(Math.max(0, Math.min(1, (v - spanLo) / ((spanHi - spanLo) || 1))) * 100).toFixed(1);
@@ -431,6 +438,7 @@ function renderBest() {
         ${climo}
       </div>
       <div class="best-pills">
+        ${isNum(feelNow.v) ? pill(`🌡️ Feels like ${T(feelNow.v)}${feelNow.kind ? ` · ${FEELS_WORD[feelNow.kind]}` : ""}`, feelNow.kind === "chill" ? "Wind chill: how cold the air feels on skin with the wind right now (National Weather Service formula)" : feelNow.kind === "heat" ? "Heat index: how hot it feels with the humidity right now (National Weather Service formula)" : "Same as the air temperature right now. Wind chill counts at 50° or colder with a breeze; the heat index at 80° or warmer.") : ""}
         ${pill(`💧 ${P(t.pop)} chance of rain`, "Rain chance, weighted toward the sources best at rain chances lately")}
         ${t.rain ? pill(`🌧️ ${t.rain.now ? "raining now" : "starts ~" + esc(fmtTime(t.rain.t, tz))}`, `Weighted toward the sources best at rain timing (${t.rain.n} of ${t.rain.of} sources call for rain)`) : ""}
         ${wetAmt(t.qpf) ? pill(`☔ ${R(t.qpf)}`, "Rain total, weighted toward the sources best at amounts") : ""}
@@ -444,6 +452,7 @@ function renderBest() {
         <div class="bh-t">${k === 0 ? "Now" : esc(fmtHour(r.t, tz))}</div>
         <div class="bh-i" aria-hidden="true">${wicon(r.cat, isNightHour(r.t, tz))}</div>
         <div class="bh-v">${T(k === 0 ? cur : r.temp)}</div>
+        ${feelRow ? `<div class="bh-f" title="${r.f.kind ? `Feels like ${T(r.f.v)} (${FEELS_WORD[r.f.kind]})` : "Feels like the air temperature"}">${r.f.kind && r.fgap >= 2 ? `<small>feels</small> ${T(r.f.v)}` : "&nbsp;"}</div>` : ""}
         <div class="bh-p">${isNum(r.pop) && r.pop >= 20 ? "💧" + Math.round(r.pop) + "%" : "&nbsp;"}</div>
         <div class="bh-w" title="${gusty(r.wind, r.gust) ? `Wind ${W_(r.wind)}, gusting to ${W_(r.gust)}` : "Wind"}">${isNum(r.wind) ? `${Math.round(state.units === "F" ? r.wind : r.wind * 1.609)}${gusty(r.wind, r.gust) ? `<small> G</small>${Math.round(state.units === "F" ? r.gust : r.gust * 1.609)}` : `<small> ${state.units === "F" ? "mph" : "km/h"}</small>`}` : "&nbsp;"}</div>
         <div class="bh-q">${rainLevel(r.qpf) ? `${R(r.qpf, false)}${state.units === "F" ? "″" : " mm"}<span class="bh-l">${RAIN_WORD[rainLevel(r.qpf)]}</span><i class="bh-bar"></i>` : "&nbsp;"}</div>
@@ -456,7 +465,7 @@ function renderBest() {
         <div class="br-bar" title="Low to high, placed along the range for all ${dayInfo.length} days">${isNum(x.lo) && isNum(x.hi) ? `<i style="left:${pos(x.lo)}%;right:${100 - pos(x.hi)}%;background:linear-gradient(90deg,hsl(${tempHue(x.lo)} 85% 62%),hsl(${tempHue(x.hi)} 85% 62%))"></i>` : ""}${x.i === 0 && isNum(cur) ? `<b style="left:${pos(cur)}%" title="Now"></b>` : ""}</div>
         <div class="br-hi" title="High">${T(x.hi)}</div>
         <div class="br-c">${sure(x, false)}</div>
-        ${(() => { const bits = [isNum(x.pop) && x.pop >= 20 || x.rain || wetAmt(x.qpf) ? `💧 ${P(x.pop)}` : "", wetAmt(x.qpf) ? `☔ ${R(x.qpf)}` : "", x.rain ? `🌧️ ${x.rain.now ? "raining now" : "from ~" + esc(fmtTime(x.rain.t, tz))}` : "", isNum(x.gust) && x.gust >= 25 ? `💨 gusts ${W_(x.gust)}` : ""].filter(Boolean); return bits.length ? `<div class="br-r">${bits.join(" · ")}</div>` : ""; })()}
+        ${(() => { const bits = [isNum(x.pop) && x.pop >= 20 || x.rain || wetAmt(x.qpf) ? `💧 ${P(x.pop)}` : "", wetAmt(x.qpf) ? `☔ ${R(x.qpf)}` : "", x.rain ? `🌧️ ${x.rain.now ? "raining now" : "from ~" + esc(fmtTime(x.rain.t, tz))}` : "", isNum(x.gust) && x.gust >= 25 ? `💨 gusts ${W_(x.gust)}` : "", x.chill ? `🥶 feels like ${T(x.chill.f.v)} ~${esc(fmtHour(x.chill.t, tz))} (wind chill)` : "", x.heat ? `🥵 feels like ${T(x.heat.f.v)} ~${esc(fmtHour(x.heat.t, tz))} (heat index)` : ""].filter(Boolean); return bits.length ? `<div class="br-r">${bits.join(" · ")}</div>` : ""; })()}
       </div>`).join("")}</div>
     <div class="best-foot">
       ${rec ? `<a class="best-track" href="#accuracy" title="See the Best forecast report card">Track record: <b>${rec.score.toFixed(1)}</b> average score over ${rec.n} scored ${locs.length > 1 ? "forecasts" : "days"} · #${rec.rank} of ${rec.of} ›</a>` : ""}
