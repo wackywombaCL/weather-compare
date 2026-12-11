@@ -665,3 +665,4 @@ tr.blendrow .sbar { background: var(--surface); }
 .tl-stop.snowy { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .tl-t { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .tl-w { white-space: nowrap; }
+.go-deadline { font-size: 14px; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--warning) 20%, var(--surface)); }

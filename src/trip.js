@@ -9,7 +9,9 @@ const isNum = v => typeof v === "number" && Number.isFinite(v);
 export const TRIP = {
   title: "Napa → South Lake Tahoe",
   depart: "2026-12-29", departHour: 11,   // leaving Napa around 11am
-  ret: "2026-12-31", retHour: 11,         // drive home (time not set yet: assumed late morning)
+  ret: "2026-12-31", retHour: 10.5,       // leaving South Lake Tahoe around 10:30am
+  finalCall: { day: "2026-12-26", hour: 16 },   // one more phone update at 4pm, the afternoon before...
+  cancelBy: "2026-12-27",                 // ...the last day to cancel for free
   tz: "America/Los_Angeles",
   miles: 157, hours: 3,                   // about, with dry roads and no traffic
   decideFrom: "2026-12-22",               // a week out: the forecast becomes worth acting on; daily 9:30am updates start
@@ -24,6 +26,8 @@ export const tripDays = (t = TRIP) => {
 };
 // The days that decide the trip: the day before leaving (snow then is still on the road) and each trip day.
 export const watchDays = (t = TRIP) => [addDay(t.depart, -1), ...tripDays(t)];
+// 11 → "11am", 10.5 → "10:30am"
+export const hourLabel = h => `${Math.floor(h) % 12 || 12}${h % 1 ? ":" + String(Math.round((h % 1) * 60)).padStart(2, "0") : ""}${h < 12 ? "am" : "pm"}`;
 export const pacDay = ms => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
 
 // Places along the drive (Hwy 12 to I-80, Sacramento, then US-50 over Echo Summit).

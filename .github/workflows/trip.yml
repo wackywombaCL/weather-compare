@@ -2,10 +2,13 @@ name: Trip update
 
 # 9:30am Pacific (17:30 UTC in winter): the morning update for the Tahoe trip. Logs the chance
 # of significant snow for each trip day to data/trip.json and, from a week before the trip,
-# sends it to the phone. The half-hourly widget job is the backstop if this run is skipped.
+# sends it to the phone, plus one final-call update at 4pm on Dec 26.
+# The half-hourly widget job is the backstop if a run is skipped.
 on:
   schedule:
     - cron: "30 17 * * *"
+    # 4pm Pacific on Dec 26: the final call before free cancellation ends on the 27th.
+    - cron: "0 0 27 12 *"
   workflow_dispatch:
     inputs:
       force:

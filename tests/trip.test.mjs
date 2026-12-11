@@ -1,6 +1,6 @@
 // Trip tab helpers (src/trip.js): Caltrans feed parsing and the drive outlook.
 import assert from "node:assert/strict";
-import { parseChain, roadChain, ROADS, parseSigns, parseClosures, parseRoadText, textLevel, pacific, dayWeather, driveOutlook, tripDays, chainRank, snowOdds, snowWindows, dayCall, tripCall, watchDays, driveTimes, TRIP } from "../src/trip.js";
+import { parseChain, roadChain, ROADS, parseSigns, parseClosures, parseRoadText, textLevel, pacific, dayWeather, driveOutlook, tripDays, chainRank, snowOdds, snowWindows, dayCall, tripCall, watchDays, driveTimes, hourLabel, TRIP } from "../src/trip.js";
 import { chainAlert } from "../scripts/roads.mjs";
 import { buildBrief } from "../scripts/tripbrief.mjs";
 let n = 0;
@@ -87,6 +87,7 @@ check("go or no-go", () => {
   assert.deepEqual(watchDays({ depart: "2026-12-29", ret: "2026-12-31" }), ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"]);
   const up = driveTimes(0), back = driveTimes(0, true);
   assert.equal(up[0].w.id, "napa"); assert.equal(up.find(x => x.w.id === "echo").at, 165 * 60e3);
+  assert.equal(hourLabel(11), "11am"); assert.equal(hourLabel(10.5), "10:30am"); assert.equal(hourLabel(16), "4pm");
   assert.equal(back[0].w.id, "slt"); assert.equal(back[0].at, 0); assert.equal(back.at(-1).at, 182 * 60e3);
 });
 check("chain-control alerts fire once per change, only around the trip", () => {
@@ -109,5 +110,9 @@ check("morning update", () => {
   assert.ok(b.lines.some(l => /55% chance of 2\+ in/.test(l) && /snow 4am–10am/.test(l)));
   assert.ok(b.lines.some(l => /Over the summit about 1:45pm/.test(l)));
   assert.ok(b.lines.some(l => /US-50 no chain controls/.test(l)));
+  assert.ok(b.lines.some(l => /drive home, leaving 10:30am/.test(l)));
+  assert.ok(b.lines.some(l => /Over the summit about 10:47am/.test(l)));
+  const f = buildBrief({ wx: { by, sun: {} }, odds: null, nws: null, roads: null, today: "2026-12-26", final: true });
+  assert.match(f.title, /FINAL CALL/); assert.match(f.lines[0], /free cancellation ends tomorrow/); assert.match(f.lines[0], /lean toward cancelling/);
 });
 console.log(`All ${n} trip checks passed.`);

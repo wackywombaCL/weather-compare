@@ -6,7 +6,7 @@ import { $, esc, T, store } from "./common.js";
 import { wicon } from "./icons.js";
 import { climateFor } from "./climateview.js";
 import { normalFor } from "./climo.js";
-import { TRIP, tripDays, watchDays, WAYPOINTS, ROADS, CHAIN, chainRank, ccUrl, cmsUrl, parseChain, parseSigns, roadChain, QUIET, textLevel, dayWeather, driveOutlook, dayCall, tripCall, snowWindows, VERDICT, driveTimes } from "./trip.js";
+import { TRIP, tripDays, watchDays, WAYPOINTS, ROADS, CHAIN, chainRank, ccUrl, cmsUrl, parseChain, parseSigns, roadChain, QUIET, textLevel, dayWeather, driveOutlook, dayCall, tripCall, snowWindows, VERDICT, driveTimes, hourLabel } from "./trip.js";
 import { fetchRouteWeather, fetchSnowOdds, fetchNwsPass } from "./tripwx.js";
 
 const TZ = TRIP.tz, DAY = 864e5;
@@ -84,7 +84,7 @@ function headHtml() {
   const n = Math.round((localHourStart(TRIP.depart, 12, TZ) - localHourStart(today, 12, TZ)) / DAY);
   const phase = today > TRIP.ret ? "Trip finished" : today >= TRIP.depart ? (today === TRIP.depart ? "Drive up is today" : today === TRIP.ret ? "Drive home is today" : "At the lake") : n === 1 ? "Leaving tomorrow" : `Leaving in ${n} days`;
   return `<div class="nflhead"><h2>🚗 ${esc(TRIP.title)}</h2>
-    <span class="sub2">${esc(dayLbl(days[0]))} – ${esc(dayLbl(days.at(-1)))} · <b>${phase}</b> · leaving Napa about ${TRIP.departHour}am · about ${TRIP.miles} miles, ${TRIP.hours} hours on dry roads: Hwy 12 to I-80, Sacramento, then US-50 over Echo Summit (${feet(7382)})</span></div>`;
+    <span class="sub2">${esc(dayLbl(days[0]))} – ${esc(dayLbl(days.at(-1)))} · <b>${phase}</b> · leaving Napa about ${hourLabel(TRIP.departHour)}, heading home about ${hourLabel(TRIP.retHour)} · about ${TRIP.miles} miles, ${TRIP.hours} hours on dry roads: Hwy 12 to I-80, Sacramento, then US-50 over Echo Summit (${feet(7382)})</span></div>`;
 }
 function nowHtml() {
   const c = chainNow(), main = road("us50"), txt = tr.roads?.text?.["50"];
@@ -119,16 +119,20 @@ function goHtml() {
   if (today > TRIP.ret) return "";
   const cs = calls(), trip = tripCall(cs), loading = !tr.wx && !tr.odds && !tr.err.wx && !tr.err.odds;
   const until = Math.round((localHourStart(TRIP.decideFrom, 12, TZ) - localHourStart(today, 12, TZ)) / DAY), deciding = until <= 0;
-  const roles = k => k === TRIP.depart ? `Drive up · leave ${TRIP.departHour}am` : k === TRIP.ret ? "Drive home" : k < TRIP.depart ? "Day before" : "At the lake";
+  const roles = k => k === TRIP.depart ? `Drive up · leave ${hourLabel(TRIP.departHour)}` : k === TRIP.ret ? `Drive home · leave ${hourLabel(TRIP.retHour)}` : k < TRIP.depart ? "Day before" : "At the lake";
   // Headline: before decision week it is a countdown; from a week out it is the call itself.
+  const left = Math.round((localHourStart(TRIP.cancelBy, 12, TZ) - localHourStart(today, 12, TZ)) / DAY);
+  const deadline = left < 0 ? "" : `<div class="go-deadline">⏰ <b>Free cancellation ends ${esc(dayLbl(TRIP.cancelBy, true))}</b>${left === 0 ? " (today)" : left === 1 ? " (tomorrow)" : ` (${left} days)`}. ${today <= TRIP.finalCall.day ? `A final-call update goes to your phone ${esc(dayLbl(TRIP.finalCall.day))} at ${hourLabel(TRIP.finalCall.hour)}, covering the drive up and the drive home.` : "After that the call is only about whether the roads are passable."}</div>`;
   let head;
   if (!deciding) head = `<div class="go-head lvl-wait"><div class="trip-kicker">Go or no-go</div>
       <div class="trip-big">🗓️ Decision week starts ${esc(dayLbl(TRIP.decideFrom, true))}</div>
       <div class="go-note"><b>${until === 1 ? "Tomorrow" : `In ${until} days`}.</b> A week before you leave is when the forecast for the ${esc(fmt(localHourStart(TRIP.depart, 12, TZ), { day: "numeric" }))}th is worth acting on. From then on you get a phone update every morning about 9:30 with the chance of significant snow, when it would fall, and the road conditions.</div>
+      ${deadline}
       ${trip ? `<div class="go-early">Early look, not dependable yet: <b>${VERDICT[trip.level].icon} ${esc(VERDICT[trip.level].word.toLowerCase())}</b></div>` : `<div class="go-early">${loading ? "Loading the forecast…" : `The trip days come into forecast range around ${esc(dayLbl(dayKey(localHourStart(TRIP.depart, 12, TZ) - 15 * DAY, TZ)))}.`}</div>`}</div>`;
   else head = `<div class="go-head lvl-${trip ? VCLS[trip.level] : "wait"}"><div class="trip-kicker">Go or no-go · decision week</div>
       <div class="trip-big">${trip ? `${VERDICT[trip.level].icon} ${esc(VERDICT[trip.level].word)}` : loading ? "⏳ Loading the forecast…" : "Forecast not available right now"}</div>
-      ${trip ? `<div class="go-note">${["No significant snow in sight for either drive.", "Some chance of snow on a driving day. Check again tomorrow morning.", "A real chance of significant snow on a driving day. Be ready to cancel or move the dates.", "Significant snow is likely on a driving day."][trip.level]}</div>` : ""}</div>`;
+      ${trip ? `<div class="go-note">${["No significant snow in sight for either drive.", "Some chance of snow on a driving day. Check again tomorrow morning.", "A real chance of significant snow on a driving day. Be ready to cancel or move the dates.", "Significant snow is likely on a driving day."][trip.level]}</div>` : ""}
+      ${deadline}</div>`;
   const cards = watchDays().filter(k => k >= today).map(k => {
     const c = cs[k], o = tr.odds?.days[k], s = dayAt("echo", k), lake = dayAt("slt", k), nws = tr.nws?.snow[k], sun = tr.wx?.sun[k];
     const nm = normalFor(climateFor("tahoe"), k), far = Math.round((localHourStart(k, 12, TZ) - localHourStart(today, 12, TZ)) / DAY);
@@ -214,9 +218,9 @@ function routeHtml() {
   // On a driving day: what it's doing at each stop at the time you'd pass it.
   let timeline = "";
   if (k === TRIP.depart || k === TRIP.ret) {
-    const back = k === TRIP.ret, start = localHourStart(k, back ? TRIP.retHour : TRIP.departHour, TZ);
+    const back = k === TRIP.ret, hh = back ? TRIP.retHour : TRIP.departHour, start = localHourStart(k, Math.floor(hh), TZ) + (hh % 1) * 3600e3;
     const stops = driveTimes(start, back).map(({ w, at }) => { const h = (tr.wx.by[w.id] || []).find(x => x.t <= at && at < x.t + 3600e3); return h ? { w, at, h } : null; }).filter(Boolean);
-    if (stops.length) timeline = `<div class="trip-area">${back ? `Driving home, if you leave about ${TRIP.retHour}am` : `Leaving Napa at ${TRIP.departHour}am`} <span class="sub2" style="text-transform:none;letter-spacing:0">(dry-road times; add plenty in snow or traffic)</span></div>
+    if (stops.length) timeline = `<div class="trip-area">${back ? `Leaving South Lake Tahoe at ${hourLabel(TRIP.retHour)}` : `Leaving Napa at ${hourLabel(TRIP.departHour)}`} <span class="sub2" style="text-transform:none;letter-spacing:0">(dry-road times; add plenty in snow or traffic)</span></div>
       <div class="trip-line">${stops.map(({ w, at, h }) => `<div class="tl-stop${(h.snow ?? 0) >= 0.05 ? " snowy" : ""}${w.pass ? " pass" : ""}"><span class="tl-t">${esc(clock(at))}</span><span class="tl-n">${esc(w.name)}</span><span class="tl-w">${wicon(wmoInfo(h.code)[0], false)} ${T(h.temp)}${(h.snow ?? 0) >= 0.05 ? ` · ❄️ snowing` : (h.precip ?? 0) >= 0.01 ? " · 💧 rain" : ""}${isNum(h.gust) && h.gust >= 30 ? ` · 💨 ${mphTxt(h.gust)}` : ""}</span></div>`).join("")}</div>`;
   }
   const snowLine = s && isNum(s.fzlMin) ? `Freezing level ${feet(s.fzlMin) === feet(s.fzlMax) ? "about " + feet(s.fzlMin) : `${feet(s.fzlMin)} to ${feet(s.fzlMax)}`} over Echo Summit. Snow usually falls to about ${feet(1000)} below it${s.fzlMin - 1000 < 7382 && s.precip >= 0.05 ? `, so <b>${s.fzlMin - 1000 < 4000 ? "snow could reach down to Pollock Pines or lower" : s.fzlMin - 1000 < 6200 ? "snow could reach the canyon above Kyburz" : "the summit is in the snow"}</b>` : ""}.` : "";
@@ -250,7 +254,7 @@ const knowHtml = () => `<div class="panel"><h3>Good to know</h3><ul class="trip-
     <li><b>Carry chains that fit your tires</b>, even with four-wheel drive: when controls are up you can be turned around without them. Practice putting them on once at home. Chain installers work the checkpoints for a fee (cash), but can't sell you chains.</li>
     <li><b>Check before you leave Placerville</b>: it's the last easy place to wait out a closure or buy chains. Controls on US-50 usually start between Pollock Pines and Twin Bridges and run over Echo Summit to Meyers.</li>
     <li><b>Fill the tank in Placerville or Pollock Pines</b> and bring water, snacks, warm layers, a scraper and a phone charger. A storm delay over the summit can add hours.</li>
-    <li><b>Timing:</b> late-December daylight runs about 7:15am to 4:45pm. Leaving Napa at 11am puts you over Echo Summit around 1:45pm, the warmest part of the day, and at the lake a little after 2. Roads re-freeze quickly after sunset, so don't let the start slip much.</li>
+    <li><b>Timing:</b> late-December daylight runs about 7:15am to 4:45pm. Leaving Napa at 11am puts you over Echo Summit around 1:45pm, the warmest part of the day, and at the lake a little after 2. Roads re-freeze quickly after sunset, so don't let the start slip much. Heading home at 10:30am puts you over the summit about 10:50, when shaded corners can still be icy from the night: take the first miles out of Meyers gently.</li>
     <li><b>Holiday traffic:</b> the days around New Year's are among the busiest of the year into Tahoe. An 11am start will meet the mid-day flow, so allow extra time through Sacramento, Placerville and Meyers.</li>
     <li><b>If US-50 closes:</b> I-80 over Donner Summit to Truckee, then Hwy 89 south along the lake (about an hour longer; Emerald Bay closes in heavy snow), or Hwy 88 over Carson Pass to Hwy 89 through Luther Pass. Both are shown under Chain controls above. A storm that closes one usually affects all three.</li>
     <li><b>Live map:</b> <a href="https://quickmap.dot.ca.gov/" target="_blank" rel="noopener">Caltrans QuickMap</a> shows chain controls, closures, snowplows and every camera. <a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=50" target="_blank" rel="noopener">Caltrans US-50 conditions</a> · phone 1-800-427-7623 · <a href="https://www.weather.gov/sto/" target="_blank" rel="noopener">NWS Sacramento</a> and <a href="https://www.weather.gov/rev/" target="_blank" rel="noopener">NWS Reno</a> post Sierra storm briefings.</li>
