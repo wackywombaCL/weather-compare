@@ -34,6 +34,7 @@ jobs:
         continue-on-error: true
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BACKSTOP: "true"
       - run: node scripts/widget.mjs
         env:
           PIRATE_KEY: ${{ secrets.PIRATE_KEY }}
@@ -49,5 +50,5 @@ jobs:
           [ -f data/trip.json ] && git add data/trip.json
           if git diff --cached --quiet; then echo "No change."; exit 0; fi
           git commit -q -m "Widget feed $(date -u +%H:%MZ)"
-          for i in 1 2 3 4; do git pull --rebase -q origin main && git push -q && exit 0; sleep $((i * 3)); done
+          for i in 1 2 3 4; do git pull --rebase -q origin main && git push -q && exit 0; git rebase --abort 2>/dev/null || true; sleep $((i * 3)); done
           exit 1

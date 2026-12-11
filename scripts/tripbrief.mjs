@@ -73,6 +73,8 @@ export async function run({ dataDir, now = Date.now(), log = console.log, force 
   if (trip.lastRun === today && !force) { log(`Trip update for ${today} already done.`); return null; }
   // Wait for the morning model runs: nothing before 9:20am Pacific.
   const mins = +fmt(now, { hour: "numeric", hourCycle: "h23" }) * 60 + +fmt(now, { minute: "numeric" });
+  // The half-hourly job only steps in as a backstop, well after the 9:30 run should have finished.
+  if (process.env.BACKSTOP === "true" && mins < 10 * 60 + 10 && !force) { log("Backstop: leaving the 9:30am run to do today's trip update."); return null; }
   if (mins < 9 * 60 + 20 && !force) { log("Too early for today's trip update (it goes out about 9:30am Pacific)."); return null; }
   const [wx, odds, nws] = await Promise.all([try_("route forecast", fetchRouteWeather(), log), try_("snow chances", fetchSnowOdds(), log), try_("NWS pass forecast", fetchNwsPass(), log)]);
   if (!wx && !odds && !nws) throw new Error("no forecasts available");
