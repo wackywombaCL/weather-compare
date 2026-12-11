@@ -1,6 +1,8 @@
 // Trip tab helpers (src/trip.js): Caltrans feed parsing and the drive outlook.
 import assert from "node:assert/strict";
-import { parseChain, roadChain, ROADS, parseSigns, parseClosures, parseRoadText, textLevel, pacific, dayWeather, driveOutlook, tripDays, chainRank } from "../src/trip.js";
+import { parseChain, roadChain, ROADS, parseSigns, parseClosures, parseRoadText, textLevel, pacific, dayWeather, driveOutlook, tripDays, chainRank, snowOdds, snowWindows, dayCall, tripCall, watchDays, driveTimes, TRIP } from "../src/trip.js";
+import { chainAlert } from "../scripts/roads.mjs";
+import { buildBrief } from "../scripts/tripbrief.mjs";
 let n = 0;
 const check = (name, fn) => { fn(); n++; console.log("  ✓ " + name); };
 const cc = (route, name, lon, status, dir = "East", lat = 38.8) => ({ cc: { inService: "true", recordTimestamp: { recordDate: "2026-12-29", recordTime: "07:00:00" },
@@ -61,5 +63,51 @@ check("drive outlook", () => {
   assert.equal(driveOutlook(null, dry), null);
   assert.equal(dayWeather(hours(20, 0, 0, 5).slice(0, 5), 100), null);
   assert.deepEqual(tripDays({ depart: "2026-12-29", ret: "2026-12-31" }), ["2026-12-29", "2026-12-30", "2026-12-31"]);
+});
+check("snow chances from the ensemble", () => {
+  const t0 = Date.parse("2026-12-29T08:00:00Z") / 1000, time = Array.from({ length: 48 }, (_, i) => t0 + i * 3600), hourly = { time };
+  // 10 members: 4 bring 0.2 in an hour for 24 hours on the 29th (4.8 in), 6 bring nothing; one of the 6 has 1.2 in.
+  for (let m = 1; m <= 10; m++) hourly[`snowfall_member${String(m).padStart(2, "0")}_x`] = time.map((_, i) => i < 24 ? (m <= 4 ? 0.2 : m === 5 ? 0.05 : 0) : 0);
+  const o = snowOdds({ hourly, hourly_units: { time: "unixtime", snowfall_x: "inch" } });
+  assert.equal(o["2026-12-29"].n, 10); assert.equal(o["2026-12-29"].p2, 40); assert.equal(o["2026-12-29"].p1, 50); assert.equal(o["2026-12-29"].p6, 0);
+  assert.equal(o["2026-12-30"].p2, 0);
+  assert.deepEqual(snowWindows([{ t: 0, snow: 0.1 }, { t: 3600e3, snow: 0.2 }, { t: 5 * 3600e3, snow: 0 }, { t: 9 * 3600e3, snow: 0.3 }]).map(w => [w[0], w[1]]), [[0, 7200e3], [9 * 3600e3, 10 * 3600e3]]);
+});
+check("go or no-go", () => {
+  assert.equal(dayCall({ odds: { p2: 5 }, det: 0, nws: 0 }).level, 0);
+  assert.equal(dayCall({ odds: { p2: 20 }, det: 0 }).level, 1);
+  assert.equal(dayCall({ odds: { p2: 5 }, det: 0, before: 3 }).level, 1);
+  assert.equal(dayCall({ odds: { p2: 40 }, det: 0.3 }).level, 2);
+  assert.equal(dayCall({ odds: { p2: 10 }, nws: 2.5 }).level, 2);
+  assert.equal(dayCall({ odds: { p2: 70 } }).level, 3);
+  assert.equal(dayCall({ det: 7 }).level, 3);
+  assert.equal(dayCall({}), null);
+  assert.equal(tripCall({ [TRIP.depart]: { level: 1 }, [TRIP.ret]: { level: 2 }, "2026-12-30": { level: 3 } }).level, 2);
+  assert.equal(tripCall({}), null);
+  assert.deepEqual(watchDays({ depart: "2026-12-29", ret: "2026-12-31" }), ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"]);
+  const up = driveTimes(0), back = driveTimes(0, true);
+  assert.equal(up[0].w.id, "napa"); assert.equal(up.find(x => x.w.id === "echo").at, 165 * 60e3);
+  assert.equal(back[0].w.id, "slt"); assert.equal(back[0].at, 0); assert.equal(back.at(-1).at, 182 * 60e3);
+});
+check("chain-control alerts fire once per change, only around the trip", () => {
+  const on = { worst: "R-2", rank: 2, active: [{ status: "R-2", dir: "East", name: "Twin Bridges" }] }, off = { worst: "R-0", rank: 0, active: [] }, st = {};
+  assert.equal(chainAlert({}, on, [], "2026-12-20"), null);
+  assert.equal(chainAlert(st, off, [], "2026-12-27"), null);
+  assert.match(chainAlert(st, on, [], "2026-12-28").title, /R-2/);
+  assert.equal(chainAlert(st, on, [], "2026-12-28"), null);
+  assert.match(chainAlert(st, on, ["Is closed from Echo Summit to Meyers"], "2026-12-29").title, /closure/);
+  assert.match(chainAlert(st, off, [], "2026-12-29").title, /lifted/);
+});
+check("morning update", () => {
+  const hours = (k, snow) => Array.from({ length: 24 }, (_, i) => ({ t: Date.parse(k + "T08:00:00Z") + i * 3600e3, temp: 25 + (i % 12), snow: i >= 4 && i < 10 ? snow : 0, precip: 0, gust: 20 }));
+  const by = { echo: [...hours("2026-12-28", 0), ...hours("2026-12-29", 0.5), ...hours("2026-12-30", 0), ...hours("2026-12-31", 0)] };
+  by.slt = by.echo; by.twin = by.echo;
+  const b = buildBrief({ wx: { by, sun: {} }, odds: { days: { "2026-12-29": { p1: 70, p2: 55, p6: 5, med: 2.5, hi: 5 }, "2026-12-31": { p1: 5, p2: 2, p6: 0, med: 0, hi: 0.2 } } }, nws: null,
+    roads: { chain: { roads: [{ id: "us50", worst: "R-0", rank: 0, active: [] }] }, text: {} }, today: "2026-12-24" });
+  assert.equal(b.level, 2); assert.match(b.title, /Leaning no-go - 5 days to go/);
+  assert.equal(b.rows["2026-12-29"].det, 3); assert.equal(b.rows["2026-12-29"].chance, 55);
+  assert.ok(b.lines.some(l => /55% chance of 2\+ in/.test(l) && /snow 4am–10am/.test(l)));
+  assert.ok(b.lines.some(l => /Over the summit about 1:45pm/.test(l)));
+  assert.ok(b.lines.some(l => /US-50 no chain controls/.test(l)));
 });
 console.log(`All ${n} trip checks passed.`);

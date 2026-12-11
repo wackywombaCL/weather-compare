@@ -6,7 +6,8 @@
 import { writeFile, mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
-import { TRIP, ROADS, ccUrl, cmsUrl, lcsUrl, roadTextUrl, parseChain, parseSigns, parseClosures, parseRoadText, roadChain } from "../src/trip.js";
+import { TRIP, ROADS, WAYPOINTS, CHAIN, pacDay, textLevel, ccUrl, cmsUrl, lcsUrl, roadTextUrl, parseChain, parseSigns, parseClosures, parseRoadText, roadChain } from "../src/trip.js";
+import { notify } from "./ntfy.mjs";
 
 const UA = { "User-Agent": `weather-compare/1.0 (github.com/${process.env.GITHUB_REPOSITORY || "personal"})` };
 async function get(url, kind = "json", tries = 3) {
@@ -20,6 +21,38 @@ async function get(url, kind = "json", tries = 3) {
   }
   throw err;
 }
+const CLICK = "https://wackywombacl.github.io/weather-compare/#trip";
+// Phone alerts around the trip:
+//  - chain controls or a closure on US-50 going up, changing or lifting (two days before leaving → the drive home)
+//  - a new winter weather alert from the National Weather Service on the mountain stretch (a week before → the drive home)
+// `st` is remembered in roads.json so each change is sent once.
+export function chainAlert(st, us50, closedItems, today, t = TRIP) {
+  if (today < t.alertFrom || today > t.ret || !us50) return null;
+  const sig = `${us50.worst}|${closedItems.length ? "closed" : ""}`, was = st.chain;
+  st.chain = sig;
+  if (was === sig || (was == null && sig === "R-0|")) return null;
+  const where = us50.active.map(p => `${p.status} ${p.dir.toLowerCase()}bound at ${p.name}`).join("\n");
+  if (closedItems.length) return { title: "US-50 closure", body: closedItems.join("\n") + (where ? "\n" + where : ""), tags: "no_entry", priority: 5 };
+  if (!us50.rank) return { title: "US-50: chain controls lifted", body: "No chain controls on US-50 now.", tags: "white_check_mark" };
+  return { title: `US-50 chain controls: ${us50.worst}`, body: `${where}\n${CHAIN[us50.worst]?.plain || us50.active[0]?.text || ""}`, tags: "chains,snowflake", priority: 4 };
+}
+async function winterAlerts(st, today, log, t = TRIP) {
+  if (today < t.decideFrom || today > t.ret) return;
+  st.nws ||= {};
+  for (const id of ["pollock", "echo", "slt"]) {
+    const w = WAYPOINTS.find(x => x.id === id);
+    let j;
+    try { j = await get(`https://api.weather.gov/alerts/active?point=${w.lat},${w.lon}`, "json", 2); } catch (e) { log(`  alerts ${id}: ${e.message}`); continue; }
+    for (const f of j.features || []) {
+      const p = f.properties;
+      if (!p?.id || st.nws[p.id] || !/Winter|Snow|Blizzard|Ice Storm|Avalanche/i.test(p.event || "")) continue;
+      st.nws[p.id] = Date.now();
+      await notify({ title: `${p.event}: ${w.name} area`, body: [p.headline, (p.parameters?.NWSheadline || [])[0]].filter(Boolean).join("\n") || p.event, tags: "warning,snowflake", priority: /Warning/.test(p.event) ? 4 : null, click: CLICK }, log);
+    }
+  }
+  for (const k of Object.keys(st.nws)) if (Date.now() - st.nws[k] > 10 * 864e5) delete st.nws[k];
+}
+
 // US-50 from Placerville up, where a closure can't be driven around.
 const mountain50 = l => l.route === "US-50" && l.lon > -120.85;
 
@@ -27,7 +60,7 @@ export async function run({ dataDir, now = Date.now(), log = console.log } = {})
   const file = path.join(dataDir, "roads.json");
   let old = {};
   try { old = JSON.parse(await readFile(file, "utf8")); } catch {}
-  const out = { updated: now, text: old.text || {}, chain: old.chain || null, signs: old.signs || null, closures: old.closures || null, errors: [] };
+  const out = { updated: now, text: old.text || {}, chain: old.chain || null, signs: old.signs || null, closures: old.closures || null, alerts: old.alerts || {}, errors: [] };
   const fail = (what, e) => { out.errors.push(`${what}: ${e.message}`); log(`  ${what}: ${e.message}`); };
 
   // Written highway conditions, one page per highway.
@@ -54,6 +87,15 @@ export async function run({ dataDir, now = Date.now(), log = console.log } = {})
     const trip = now < tripTo ? parseClosures(feed, { pick: mountain50, from: Math.max(now, tripFrom), to: tripTo }) : [];
     out.closures = { at: now, soon, trip };
   } catch (e) { fail("planned closures", e); }
+
+  // Phone alerts (only around the trip; see chainAlert).
+  const today = pacDay(now), fresh = out.chain?.at === now && out.text["50"]?.fetched === now;
+  if (fresh) {
+    const closed = (out.text["50"].sections || []).flatMap(s => s.items).filter(i => textLevel(i) === 3);
+    const a = chainAlert(out.alerts, out.chain.roads.find(r => r.id === "us50"), closed, today);
+    if (a) await notify({ ...a, click: CLICK }, log);
+  }
+  try { await winterAlerts(out.alerts, today, log); } catch (e) { fail("weather alerts", e); }
 
   if (!out.errors.length) delete out.errors;
   await mkdir(dataDir, { recursive: true });

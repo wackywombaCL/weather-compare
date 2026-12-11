@@ -1,4 +1,4 @@
-// Road trip: Vallejo → South Lake Tahoe. The trip's dates and route, and the pure helpers that
+// Road trip: Napa → South Lake Tahoe. The trip's dates and route, and the pure helpers that
 // turn Caltrans' feeds into what the Trip tab shows. Used by the page (src/tripview.js) and by
 // the job that saves a copy every half hour (scripts/roads.mjs).
 //
@@ -7,28 +7,36 @@
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 
 export const TRIP = {
-  title: "Vallejo → South Lake Tahoe",
-  depart: "2026-12-29",        // drive up
-  ret: "2026-12-31",           // drive home
+  title: "Napa → South Lake Tahoe",
+  depart: "2026-12-29", departHour: 11,   // leaving Napa around 11am
+  ret: "2026-12-31", retHour: 11,         // drive home (time not set yet: assumed late morning)
   tz: "America/Los_Angeles",
-  miles: 160, hours: 3,        // about, with dry roads and no traffic
+  miles: 157, hours: 3,                   // about, with dry roads and no traffic
+  decideFrom: "2026-12-22",               // a week out: the forecast becomes worth acting on; daily 9:30am updates start
+  alertFrom: "2026-12-27",                // chain-control changes are sent to the phone from here to the drive home
+  sigSnow: 2,                             // "significant snow": this many inches or more at Echo Summit in a day
 };
+const addDay = (key, n) => new Date(Date.parse(key + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 export const tripDays = (t = TRIP) => {
   const out = [];
-  for (let d = Date.parse(t.depart + "T12:00:00Z"); d <= Date.parse(t.ret + "T12:00:00Z"); d += 864e5) out.push(new Date(d).toISOString().slice(0, 10));
+  for (let k = t.depart; k <= t.ret; k = addDay(k, 1)) out.push(k);
   return out;
 };
+// The days that decide the trip: the day before leaving (snow then is still on the road) and each trip day.
+export const watchDays = (t = TRIP) => [addDay(t.depart, -1), ...tripDays(t)];
+export const pacDay = ms => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
 
-// Places along the drive (I-80 to Sacramento, then US-50 over Echo Summit). mi: about how far from Vallejo.
+// Places along the drive (Hwy 12 to I-80, Sacramento, then US-50 over Echo Summit).
+// mi / min: about how far and how long from Napa on dry roads.
 export const WAYPOINTS = [
-  { id: "vallejo", name: "Vallejo", lat: 38.1041, lon: -122.2566, elev: 70, mi: 0 },
-  { id: "sac", name: "Sacramento", lat: 38.5816, lon: -121.4944, elev: 30, mi: 58 },
-  { id: "placerville", name: "Placerville", lat: 38.7296, lon: -120.7985, elev: 1870, mi: 102 },
-  { id: "pollock", name: "Pollock Pines", lat: 38.761, lon: -120.575, elev: 3980, mi: 116 },
-  { id: "kyburz", name: "Kyburz", lat: 38.7745, lon: -120.296, elev: 4060, mi: 131 },
-  { id: "twin", name: "Twin Bridges", lat: 38.811, lon: -120.122, elev: 6160, mi: 141 },
-  { id: "echo", name: "Echo Summit", lat: 38.813, lon: -120.03, elev: 7382, mi: 147, pass: true },
-  { id: "slt", name: "South Lake Tahoe", lat: 38.9399, lon: -119.9772, elev: 6237, mi: 158 },
+  { id: "napa", name: "Napa", lat: 38.2975, lon: -122.2869, elev: 20, mi: 0, min: 0 },
+  { id: "sac", name: "Sacramento", lat: 38.5816, lon: -121.4944, elev: 30, mi: 60, min: 65 },
+  { id: "placerville", name: "Placerville", lat: 38.7296, lon: -120.7985, elev: 1870, mi: 104, min: 108 },
+  { id: "pollock", name: "Pollock Pines", lat: 38.761, lon: -120.575, elev: 3980, mi: 118, min: 122 },
+  { id: "kyburz", name: "Kyburz", lat: 38.7745, lon: -120.296, elev: 4060, mi: 133, min: 142 },
+  { id: "twin", name: "Twin Bridges", lat: 38.811, lon: -120.122, elev: 6160, mi: 143, min: 155 },
+  { id: "echo", name: "Echo Summit", lat: 38.813, lon: -120.03, elev: 7382, mi: 149, min: 165, pass: true },
+  { id: "slt", name: "South Lake Tahoe", lat: 38.9399, lon: -119.9772, elev: 6237, mi: 157, min: 182 },
 ];
 
 // Roads whose chain controls are shown. `main` is the planned route; the rest are the ways around.
@@ -155,4 +163,67 @@ export function driveOutlook(summit, canyon, prevSummit = null) {
   if (summit.precip >= 0.1) return { level: 1, head: "Rain over the pass", why: `Wet roads, about ${inch(summit.precip)} in of rain. Snow level stays above the summit.` };
   if ((summit.gust ?? 0) >= 45) return { level: 1, head: "Dry but windy", why: `Gusts to ${Math.round(summit.gust)} mph at the summit.` };
   return { level: 0, head: "Dry roads expected", why: summit.lo <= 32 ? `No snow or rain in the forecast. It drops to ${Math.round(summit.lo)}° at the summit, so shaded corners can be icy early.` : "No snow or rain in the forecast." };
+}
+
+// ---------- Go or no-go ----------
+// Chance of snow at the pass, from the weather models' ensembles: each model is run dozens of
+// times with slightly different starting points ("members"), and the chance is the share of
+// those runs that bring at least that much snow. json: Open-Meteo ensemble answer with hourly
+// snowfall (inches) per member. → { "YYYY-MM-DD": { n, p1, p2, p6, med, hi } } (percentages, inches)
+export function snowOdds(json, sig = TRIP.sigSnow) {
+  const h = json?.hourly || {}, time = h.time || [];
+  const k = /cm/i.test(Object.values(json?.hourly_units || {}).find((u, i) => i > 0) || "") ? 1 / 2.54 : 1;
+  const members = Object.keys(h).filter(x => /^snowfall_member\d+/.test(x));
+  const days = time.map(t => pacDay(t * 1000)), out = {};
+  for (const day of [...new Set(days)]) {
+    const idx = days.map((d, i) => d === day ? i : -1).filter(i => i >= 0);
+    if (idx.length < 24) continue;
+    const tot = members.map(m => { const v = idx.map(i => h[m][i]); return v.filter(isNum).length >= 20 ? v.reduce((a, x) => a + (isNum(x) ? x * k : 0), 0) : null; }).filter(isNum).sort((a, b) => a - b);
+    if (tot.length < 10) continue;
+    const share = x => Math.round(tot.filter(v => v >= x).length / tot.length * 100), q = f => tot[Math.min(tot.length - 1, Math.floor(f * tot.length))];
+    out[day] = { n: tot.length, p1: share(1), p2: share(sig), p6: share(6), med: Math.round(q(0.5) * 10) / 10, hi: Math.round(q(0.9) * 10) / 10 };
+  }
+  return out;
+}
+// When it snows: stretches of hours with snow falling → [[startMs, endMs, inches]]
+export function snowWindows(hours, min = 0.05) {
+  const out = [];
+  for (const h of hours) {
+    if (!isNum(h.snow) || h.snow < min) continue;
+    const last = out.at(-1);
+    if (last && h.t - last[1] <= 2 * 3600e3) { last[1] = h.t + 3600e3; last[2] += h.snow; } else out.push([h.t, h.t + 3600e3, h.snow]);
+  }
+  return out;
+}
+export const VERDICT = [
+  { key: "go", word: "Good to go", icon: "✅" },
+  { key: "watch", word: "Keep watching", icon: "👀" },
+  { key: "lean", word: "Leaning no-go", icon: "⚠️" },
+  { key: "nogo", word: "No-go: significant snow likely", icon: "🚫" },
+];
+// One day's call. odds: snowOdds() entry or null; det: forecast snow at the summit (in); nws: the
+// National Weather Service's snow amount for the pass (in); before: forecast snow the day before.
+// → { level 0–3, chance (of significant snow, % or null), why }
+export function dayCall({ odds = null, det = null, nws = null, before = null } = {}, sig = TRIP.sigSnow) {
+  const amounts = [det, nws].filter(isNum), most = amounts.length ? Math.max(...amounts) : null, chance = odds?.p2 ?? null;
+  if (chance == null && most == null) return null;
+  const c = chance ?? -1, m = most ?? -1;
+  const level = c >= 60 || m >= 6 ? 3 : c >= 35 || m >= sig ? 2 : c >= 15 || m >= 0.5 || (before ?? 0) >= sig ? 1 : 0;
+  const bits = [];
+  if (chance != null) bits.push(`${chance}% chance of ${sig}+ in`);
+  if (isNum(det)) bits.push(`forecast ${det < 0.05 ? "no snow" : (det >= 10 ? Math.round(det) : det.toFixed(1)) + " in"}`);
+  if (isNum(nws)) bits.push(`NWS ${nws < 0.05 ? "no snow" : (nws >= 10 ? Math.round(nws) : nws.toFixed(1)) + " in"}`);
+  if (level === 1 && c < 15 && m < 0.5) bits.push("snow the day before");
+  return { level, chance, most, why: bits.join(" · ") };
+}
+// The trip as a whole: the worse of the two driving days. calls: { date: dayCall() }
+export function tripCall(calls, t = TRIP) {
+  const drive = [t.depart, t.ret].map(k => calls[k]).filter(Boolean);
+  if (!drive.length) return null;
+  return { level: Math.max(...drive.map(c => c.level)), partial: drive.length < 2 };
+}
+// Where you'd be when: leaving at `hour` on `day`, the time you'd pass each stop (ms), there or back.
+export function driveTimes(startMs, back = false, t = TRIP) {
+  const total = WAYPOINTS.at(-1).min, list = back ? [...WAYPOINTS].reverse() : WAYPOINTS;
+  return list.map(w => ({ w, at: startMs + (back ? total - w.min : w.min) * 60e3 }));
 }

@@ -1,0 +1,45 @@
+name: Trip update
+
+# 9:30am Pacific (17:30 UTC in winter): the morning update for the Tahoe trip. Logs the chance
+# of significant snow for each trip day to data/trip.json and, from a week before the trip,
+# sends it to the phone. The half-hourly widget job is the backstop if this run is skipped.
+on:
+  schedule:
+    - cron: "30 17 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Refresh and re-send now, even if today's update already went out"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: trip
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/tripbrief.mjs
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+      - name: Save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f data/trip.json ] || exit 0
+          git add data/trip.json
+          if git diff --cached --quiet; then echo "No change."; exit 0; fi
+          git commit -q -m "Trip update $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4; do git pull --rebase -q origin main && git push -q && exit 0; sleep $((i * 3)); done
+          exit 1
