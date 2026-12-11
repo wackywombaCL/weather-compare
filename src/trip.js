@@ -11,7 +11,7 @@ export const TRIP = {
   depart: "2026-12-29", departHour: 11,   // leaving Napa around 11am
   ret: "2026-12-31", retHour: 10.5,       // leaving South Lake Tahoe around 10:30am
   finalCall: { day: "2026-12-26", hour: 16 },   // one more phone update at 4pm, the afternoon before...
-  cancelBy: "2026-12-27",                 // ...the last day to cancel for free
+  cancelBy: "2026-12-27",                 // ...free cancellation ends at midnight on the 27th
   tz: "America/Los_Angeles",
   miles: 157, hours: 3,                   // about, with dry roads and no traffic
   decideFrom: "2026-12-22",               // a week out: the forecast becomes worth acting on; daily 9:30am updates start

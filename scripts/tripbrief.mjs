@@ -63,7 +63,7 @@ export function buildBrief({ wx, odds, nws, roads, today, final = false }) {
   const left = Math.round((Date.parse(TRIP.depart + "T12:00:00Z") - Date.parse(today + "T12:00:00Z")) / 864e5);
   const head = trip ? `${VERDICT[trip.level].word}${trip.partial ? " (so far)" : ""}` : "No forecast yet";
   // The afternoon before free cancellation ends: lead with the decision.
-  if (final) lines.unshift(`FINAL CALL: free cancellation ends tomorrow (${dayName(TRIP.cancelBy)}). ` + (trip ? ["Both drives look clear of significant snow: keep the booking.", "Some chance of snow on a driving day, but the odds favor going. Read the two drive lines below before deciding.", "A real chance of significant snow on a driving day. By your rule, lean toward cancelling.", "Significant snow is likely on a driving day. By your rule, cancel."][trip.level] : "No forecast was available: check the Trip tab before deciding."));
+  if (final) lines.unshift(`FINAL CALL: free cancellation ends at midnight on the ${+TRIP.cancelBy.slice(8)}th. ` + (trip ? ["Both drives look clear of significant snow: keep the booking.", "Some chance of snow on a driving day, but the odds favor going. Read the two drive lines below before deciding.", "A real chance of significant snow on a driving day. By your rule, lean toward cancelling.", "Significant snow is likely on a driving day. By your rule, cancel."][trip.level] : "No forecast was available: check the Trip tab before deciding."));
   return { level: trip?.level ?? null, title: `Tahoe trip${final ? " FINAL CALL" : ""}: ${head}${left > 0 ? ` - ${left} day${left > 1 ? "s" : ""} to go` : left === 0 ? " - today" : ""}`, lines, rows, icon: trip ? VERDICT[trip.level].icon : "" };
 }
 

@@ -122,7 +122,7 @@ function goHtml() {
   const roles = k => k === TRIP.depart ? `Drive up · leave ${hourLabel(TRIP.departHour)}` : k === TRIP.ret ? `Drive home · leave ${hourLabel(TRIP.retHour)}` : k < TRIP.depart ? "Day before" : "At the lake";
   // Headline: before decision week it is a countdown; from a week out it is the call itself.
   const left = Math.round((localHourStart(TRIP.cancelBy, 12, TZ) - localHourStart(today, 12, TZ)) / DAY);
-  const deadline = left < 0 ? "" : `<div class="go-deadline">⏰ <b>Free cancellation ends ${esc(dayLbl(TRIP.cancelBy, true))}</b>${left === 0 ? " (today)" : left === 1 ? " (tomorrow)" : ` (${left} days)`}. ${today <= TRIP.finalCall.day ? `A final-call update goes to your phone ${esc(dayLbl(TRIP.finalCall.day))} at ${hourLabel(TRIP.finalCall.hour)}, covering the drive up and the drive home.` : "After that the call is only about whether the roads are passable."}</div>`;
+  const deadline = left < 0 ? "" : `<div class="go-deadline">⏰ <b>Free cancellation ends at midnight on ${esc(dayLbl(TRIP.cancelBy, true))}</b>. ${today <= TRIP.finalCall.day ? `A final-call update goes to your phone ${esc(dayLbl(TRIP.finalCall.day))} at ${hourLabel(TRIP.finalCall.hour)}, covering the drive up and the drive home.` : "After that the call is only about whether the roads are passable."}</div>`;
   let head;
   if (!deciding) head = `<div class="go-head lvl-wait"><div class="trip-kicker">Go or no-go</div>
       <div class="trip-big">🗓️ Decision week starts ${esc(dayLbl(TRIP.decideFrom, true))}</div>
