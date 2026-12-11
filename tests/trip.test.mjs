@@ -113,6 +113,6 @@ check("morning update", () => {
   assert.ok(b.lines.some(l => /drive home, leaving 10:30am/.test(l)));
   assert.ok(b.lines.some(l => /Over the summit about 10:47am/.test(l)));
   const f = buildBrief({ wx: { by, sun: {} }, odds: null, nws: null, roads: null, today: "2026-12-26", final: true });
-  assert.match(f.title, /FINAL CALL/); assert.match(f.lines[0], /free cancellation ends at midnight on the 27th/); assert.match(f.lines[0], /lean toward cancelling/);
+  assert.match(f.title, /FINAL CALL/); assert.match(f.lines[0], /free cancellation ends tonight at 11:59pm/); assert.match(f.lines[0], /lean toward cancelling/);
 });
 console.log(`All ${n} trip checks passed.`);
