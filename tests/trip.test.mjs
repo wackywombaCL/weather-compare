@@ -1,0 +1,65 @@
+// Trip tab helpers (src/trip.js): Caltrans feed parsing and the drive outlook.
+import assert from "node:assert/strict";
+import { parseChain, roadChain, ROADS, parseSigns, parseClosures, parseRoadText, textLevel, pacific, dayWeather, driveOutlook, tripDays, chainRank } from "../src/trip.js";
+let n = 0;
+const check = (name, fn) => { fn(); n++; console.log("  ✓ " + name); };
+const cc = (route, name, lon, status, dir = "East", lat = 38.8) => ({ cc: { inService: "true", recordTimestamp: { recordDate: "2026-12-29", recordTime: "07:00:00" },
+  location: { route, locationName: name, nearbyPlace: "x", longitude: String(lon), latitude: String(lat), elevation: "6158", direction: dir },
+  statusData: { status, statusDescription: "desc", statusTimestamp: { statusDate: "2026-12-29", statusTime: "05:56:00" } } } });
+check("Pacific timestamps", () => {
+  assert.equal(pacific("2026-12-29", "05:56:00"), Date.parse("2026-12-29T13:56:00Z"));
+  assert.equal(pacific("2026-07-01", "12:00:00"), Date.parse("2026-07-01T19:00:00Z"));
+  assert.equal(pacific("", ""), null);
+});
+check("chain controls by road", () => {
+  const pts = parseChain({ data: [cc("US-50", "Twin Bridges", -120.12, "R-2"), cc("US-50", "Twin Bridges", -120.12, "R-2"), cc("US-50", "Meyers", -120.02, "R-1", "West"), cc("US-50", "Placerville", -120.76, "R-0"),
+    cc("I-80", "Kingvale", -120.4, "R-0"), cc("SR-89", "Truckee", -120.2, "R-3", "South", 39.3), cc("SR-89", "Luther Pass", -119.94, "R-0", "North", 38.79)] });
+  const [us50, sr89, i80] = ROADS.slice(0, 3).map(r => roadChain(r, pts));
+  assert.equal(us50.worst, "R-2"); assert.equal(us50.active.length, 2); assert.equal(us50.n, 3);
+  assert.equal(us50.active[0].at, Date.parse("2026-12-29T13:56:00Z"));
+  assert.equal(sr89.worst, "R-0");            // the Truckee checkpoint is outside the South Lake stretch
+  assert.equal(i80.rank, 0);
+  assert.equal(chainRank("R-3"), 3); assert.equal(chainRank("Closed"), 2);
+});
+check("signs and closures", () => {
+  const signs = parseSigns({ data: [{ cms: { inService: "True", location: { route: "US-50", locationName: "a", longitude: "-120.5", latitude: "38.7", direction: "East" }, message: { messageTimestamp: { messageDate: "2026-12-29", messageTime: "06:00:00" }, phase1: { phase1Line1: "CHAINS REQUIRED", phase1Line2: "8 MILES AHEAD", phase1Line3: "" }, phase2: { phase2Line1: "", phase2Line2: "", phase2Line3: "" } } } },
+    { cms: { inService: "True", location: { route: "US-50", locationName: "b", longitude: "-120.6", latitude: "38.7", direction: "East" }, message: { phase1: { phase1Line1: "", phase1Line2: "", phase1Line3: "" }, phase2: {} } } }] });
+  assert.equal(signs.length, 1); assert.deepEqual(signs[0].lines, ["CHAINS REQUIRED 8 MILES AHEAD"]);
+  const lcs = (start, end, kind = "Full", facility = "Mainline") => ({ lcs: { location: { travelFlowDirection: "East", begin: { beginRoute: "US-50", beginLocationName: "A", beginNearbyPlace: "Kyburz", beginLongitude: "-120.3", beginLatitude: "38.77" }, end: { endLocationName: "B" } },
+    closure: { facility, typeOfClosure: kind, typeOfWork: "Drainage Work", lanesClosed: "1", totalExistingLanes: "2", estimatedDelay: "10", closureTimestamp: { closureStartEpoch: String(start), closureEndEpoch: String(end), isClosureEndIndefinite: "false" } } } });
+  const got = parseClosures({ data: [lcs(1000, 2000), lcs(1000, 2000), lcs(5000, 6000), lcs(1000, 2000, "Lane", "On Ramp")] }, { from: 500e3, to: 3000e3 });
+  assert.equal(got.length, 1); assert.equal(got[0].delay, 10); assert.equal(got[0].kind, "Full");
+});
+check("Caltrans conditions page", () => {
+  const html = `<p><em>This highway information is the latest reported as of Tuesday, December 29th, 2026 at 6:12 AM.</em></p><h3>US 50</h3>
+<p>
+<strong>[IN THE SACRAMENTO VALLEY & THE LAKE TAHOE BASIN]</strong><br />
+Chains or snow tires are required from Twin Bridges to Meyers (El Dorado Co) 
+</p>
+<p>
+Is closed from Echo Summit to Meyers - Due to snow 
+</p>
+<p>
+<strong>[CAPITAL CITY FREEWAY]</strong><br />
+No traffic restrictions are reported for this area. 
+</p>
+<hr />`;
+  const t = parseRoadText(html);
+  assert.equal(t.asOf, "Tuesday, December 29th, 2026 at 6:12 AM");
+  assert.equal(t.sections.length, 2); assert.equal(t.sections[0].items.length, 2);
+  assert.deepEqual(t.sections[0].items.map(textLevel), [2, 3]);
+  assert.equal(textLevel(t.sections[1].items[0]), 0);
+});
+check("drive outlook", () => {
+  const hours = (temp, snow, precip, gust) => Array.from({ length: 24 }, (_, i) => ({ t: i, temp: temp + (i % 12), snow, precip, gust, fzl: 6000 }));
+  const dry = dayWeather(hours(25, 0, 0, 10), 7382), light = dayWeather(hours(25, 0.02, 0.002, 10), 7382), snowy = dayWeather(hours(20, 0.15, 0.015, 20), 7382), storm = dayWeather(hours(18, 0.5, 0.05, 50), 7382);
+  assert.equal(driveOutlook(dry, dry).level, 0);
+  assert.equal(driveOutlook(light, dry).level, 1);
+  assert.equal(driveOutlook(snowy, dry).level, 2);
+  assert.equal(driveOutlook(storm, snowy).level, 3);
+  assert.equal(driveOutlook(dry, dry, snowy).level, 1);     // dry day after a snowy one
+  assert.equal(driveOutlook(null, dry), null);
+  assert.equal(dayWeather(hours(20, 0, 0, 5).slice(0, 5), 100), null);
+  assert.deepEqual(tripDays({ depart: "2026-12-29", ret: "2026-12-31" }), ["2026-12-29", "2026-12-30", "2026-12-31"]);
+});
+console.log(`All ${n} trip checks passed.`);

@@ -1,5 +1,5 @@
 import { PROXY_URL } from "./config.js";
-import { PRESETS, PENDING_SOURCES, SOURCES, setKeyProvider, setProxy, isRainyHour, localHourStart, catLabel, isNum, mean, mode, dayKey, localHour } from "./sources.js";
+import { PRESETS, HOME_LOCS, TRACKED_LOCS, PENDING_SOURCES, SOURCES, setKeyProvider, setProxy, isRainyHour, localHourStart, catLabel, isNum, mean, mode, dayKey, localHour } from "./sources.js";
 import { recentScores, smartWeights, rating, MIN_DAYS_FOR_WEIGHT, elementSkill, elementWeights, elementLeader, ELEMENTS, BEST_MIN_DAYS, bestRecord, bestTypical } from "./skill.js";
 import { initAccuracy, renderAccuracy, accData } from "./accuracy.js";
 import { weightsBy, biasFor, bestHours, nudge } from "./best.js";
@@ -77,20 +77,29 @@ export const srcName = id => SOURCES.find(s => s.id === id)?.name || accData()?.
 export const srcShort = id => SOURCES.find(s => s.id === id)?.short || accData()?.scores?.sources?.[id]?.short || id;
 
 // ---------- Recent accuracy (green → red) ----------
-const trackedLocs = () => (state.loc.id === "vallejo" || state.loc.id === "napa") ? [state.loc.id] : null;
+const trackedLocs = () => TRACKED_LOCS.includes(state.loc.id) ? [state.loc.id] : null;
+// The scored days a place's accuracy shading and weights come from: its own once it has enough
+// (a newly tracked town starts with none), otherwise the two home towns'.
+const fullDays = (days, locs) => new Set((days || []).filter(d => locs.includes(d.loc) && (d.lead ?? 0) === 0 && !d.partial).map(d => d.date));
+function scoreLocs() {
+  const own = trackedLocs();
+  if (own && (HOME_LOCS.includes(own[0]) || fullDays(accData()?.scores?.days, own).size >= BEST_MIN_DAYS)) return own;
+  return HOME_LOCS;
+}
+const ownScores = () => { const own = trackedLocs(); return !!own && scoreLocs() === own; };
 let recentCache = null;
 export function recent() {
   const days = accData()?.scores?.days;
   if (!days) return { scores: {}, dates: [] };
-  const key = `${days.length}|${trackedLocs()}`;
-  if (recentCache?.key !== key) recentCache = { key, ...recentScores(days, { locs: trackedLocs(), lead: 0, n: 7 }) };
+  const key = `${days.length}|${scoreLocs()}`;
+  if (recentCache?.key !== key) recentCache = { key, ...recentScores(days, { locs: scoreLocs(), lead: 0, n: 7 }) };
   return recentCache;
 }
 export function badge(id, { compact = false } = {}) {
   const r = recent().scores[id];
   if (!r) return `<span class="badge b-none" title="No accuracy scores yet">${compact ? "new" : "Not scored yet"}</span>`;
   const g = rating(r.score);
-  const where = trackedLocs() ? "" : " at Vallejo + Napa";
+  const where = ownScores() ? "" : " at Vallejo + Napa";
   return `<span class="badge b-${g.key}" title="Accuracy score over the last ${r.n} scored day${r.n > 1 ? "s" : ""}${where} (0–100)"><i></i>${Math.round(r.score)}${compact ? "" : " · " + g.label}</span>`;
 }
 const recentScoreOf = id => recent().scores[id]?.score ?? -1;
@@ -103,7 +112,7 @@ function orderedSources() {
 // ---------- Plain vs smart average ----------
 function weightsFor(ids) {
   if (state.avgMode !== "smart") return null;
-  return smartWeights(recentScores(accData()?.scores?.days || [], { locs: trackedLocs(), lead: 0, n: 14 }).scores, ids);
+  return smartWeights(recentScores(accData()?.scores?.days || [], { locs: scoreLocs(), lead: 0, n: 14 }).scores, ids);
 }
 function wmean(pairs, weights) {   // pairs: [[id, value]]
   const v = pairs.filter(([, x]) => isNum(x));
@@ -262,7 +271,7 @@ function renderAverage() {
   const ok = okSources(), tz = state.loc.tz;
   const ids = ok.map(s => s.id);
   const weights = weightsFor(ids);
-  const smartReady = !!smartWeights(recentScores(accData()?.scores?.days || [], { locs: trackedLocs(), lead: 0, n: 14 }).scores, ids);
+  const smartReady = !!smartWeights(recentScores(accData()?.scores?.days || [], { locs: scoreLocs(), lead: 0, n: 14 }).scores, ids);
   document.querySelectorAll("#avgMode button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.mode === state.avgMode));
   });
@@ -333,13 +342,13 @@ function wstd(pairs, w) {
 // latest station reading, and the hour-by-hour blend (src/best.js).
 function bestCtx() {
   const days = accData()?.scores?.days;
-  const locs = trackedLocs() || ["vallejo", "napa"];
-  const full = new Set((days || []).filter(d => locs.includes(d.loc) && (d.lead ?? 0) === 0 && !d.partial).map(d => d.date));
+  const locs = scoreLocs();
+  const full = fullDays(days, locs);
   const ok = okSources(), ids = ok.map(s => s.id), tz = state.loc.tz;
   const base = { days, locs, full, ok, ids, tz, ready: false };
   if (!days || full.size < BEST_MIN_DAYS || ok.length < 2) return base;
   const W = weightsBy(days, { locs, ids });
-  const B = trackedLocs() ? biasFor(accData().scores.bias, state.loc.id) : null;
+  const B = ownScores() ? biasFor(accData().scores.bias, state.loc.id) : null;
   const maps = Object.fromEntries(ok.map(s => [s.id, new Map(state.results[s.id].data.hourly.map(h => [h.t, h]))]));
   const obs = state.obs && state.obs.loc === state.loc.id && Date.now() - state.obs.at < 90 * 60e3 ? state.obs : null;
   // Blended hours for `times` (hourly, in order), nudged toward the stations when there is a fresh reading.
@@ -432,7 +441,7 @@ function renderBest() {
   el.innerHTML = `
     <div class="best-hero">
       <div class="best-main">
-        <div class="best-kicker">Best forecast · today${trackedLocs() ? "" : " · tuned on Vallejo + Napa"}</div>
+        <div class="best-kicker">Best forecast · today${ownScores() ? "" : " · tuned on Vallejo + Napa"}${trackedLocs() && !ownScores() ? ` until Tahoe has ${BEST_MIN_DAYS} scored days (${fullDays(days, trackedLocs()).size} so far)` : ""}</div>
         <div class="best-temps"><span class="i" aria-hidden="true">${wicon(t.cat, night && isNum(cur))}</span>${isNum(cur) ? `<span class="hi" title="${esc(nowTitle)}">${T(cur)}</span><span class="hl"><span title="Today's high">↑ ${T(t.hi)}</span><span title="Today's low">↓ ${T(t.lo)}</span></span>` : `<span class="hi">${T(t.hi)}</span><span class="lo">${T(t.lo)}</span>`}</div>
         <div class="cond">${esc(catLabel(t.cat, false))}${isNum(cur) ? " today" : ""}${sure(t, true) ? " · " + sure(t, true) : ""}</div>
         ${climo}
@@ -779,8 +788,8 @@ $("settings").addEventListener("close", () => {
 });
 
 // ---------- Tabs ----------
-const TABS = { forecast: ["tabForecast", "viewForecast"], accuracy: ["tabAccuracy", "viewAccuracy"], climate: ["tabClimate", "viewClimate"], radar: ["tabRadar", "viewRadar"], nfl: ["tabNFL", "viewNFL"], stadiums: ["tabStadiums", "viewStadiums"] };
-let radarMod = null, nflMod = null, stMod = null;
+const TABS = { forecast: ["tabForecast", "viewForecast"], accuracy: ["tabAccuracy", "viewAccuracy"], climate: ["tabClimate", "viewClimate"], trip: ["tabTrip", "viewTrip"], radar: ["tabRadar", "viewRadar"], nfl: ["tabNFL", "viewNFL"], stadiums: ["tabStadiums", "viewStadiums"] };
+let radarMod = null, nflMod = null, stMod = null, tripMod = null;
 function showTab(name) {
   if (!TABS[name]) name = "forecast";
   for (const [k, [tab, view]] of Object.entries(TABS)) { $(tab).setAttribute("aria-selected", String(k === name)); $(view).hidden = k !== name; }
@@ -790,6 +799,7 @@ function showTab(name) {
   if (name === "accuracy") renderAccuracy();
   else if (name === "forecast") renderAll();
   if (name === "climate") showClimate();
+  if (name === "trip") (tripMod ||= import("./tripview.js")).then(m => m.showTrip());
   if (name === "radar") (radarMod ||= import("./radar.js")).then(m => m.showRadar());
   if (name === "nfl") (nflMod ||= import("./nfl.js")).then(m => m.showNFL());
   if (name === "stadiums") (stMod ||= import("./stadiumsview.js")).then(m => m.showStadiums());
@@ -804,8 +814,8 @@ function setLocation(loc) {
   loadAll();
 }
 document.querySelectorAll(".preset").forEach(b => b.addEventListener("click", () => setLocation({ ...PRESETS[b.dataset.preset] })));
-$("refreshBtn").addEventListener("click", () => { loadAll(true); initAccuracy().then(renderAll); initClimate(true).then(() => { renderAll(); renderClimate(); }); if (!$("viewNFL").hidden) nflMod?.then(m => m.showNFL(true)); if (!$("viewStadiums").hidden) stMod?.then(m => m.showStadiums(true)); });
-$("unitBtn").addEventListener("click", () => { state.units = state.units === "F" ? "C" : "F"; store.set("wc.units", state.units); renderAll(); renderAccuracy(); renderClimate(); });
+$("refreshBtn").addEventListener("click", () => { loadAll(true); initAccuracy().then(renderAll); initClimate(true).then(() => { renderAll(); renderClimate(); }); if (!$("viewNFL").hidden) nflMod?.then(m => m.showNFL(true)); if (!$("viewStadiums").hidden) stMod?.then(m => m.showStadiums(true)); if (!$("viewTrip").hidden) tripMod?.then(m => m.showTrip(true)); });
+$("unitBtn").addEventListener("click", () => { state.units = state.units === "F" ? "C" : "F"; store.set("wc.units", state.units); renderAll(); renderAccuracy(); renderClimate(); tripMod?.then(m => m.renderTrip()); });
 document.querySelectorAll("#avgMode button").forEach(b => b.addEventListener("click", () => { state.avgMode = b.dataset.mode; store.set("wc.avgMode", state.avgMode); renderAll(); }));
 $("geoBtn").addEventListener("click", () => {
   if (!navigator.geolocation) return alert("Location isn't available in this browser.");

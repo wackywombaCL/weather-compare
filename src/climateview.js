@@ -7,7 +7,7 @@ import { accData } from "./accuracy.js";
 import { state, store, $, esc, T, D, R, srcShort } from "./app.js";
 
 const TZ = "America/Los_Angeles";
-const LOCS = ["vallejo", "napa"];
+const LOCS = ["vallejo", "napa", "tahoe"];
 const cl = { data: null, loading: null, loaded: false, failed: false, loc: null, ym: null };
 export const climateData = () => cl.data;
 export const climateFor = id => cl.data?.locs?.[id] || null;

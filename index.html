@@ -47,6 +47,7 @@
     <button class="tab" role="tab" id="tabForecast" aria-controls="viewForecast" aria-selected="true"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><span>Forecast</span></button>
     <button class="tab" role="tab" id="tabAccuracy" aria-controls="viewAccuracy" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg><span>Accuracy</span></button>
     <button class="tab" role="tab" id="tabClimate" aria-controls="viewClimate" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M9.3 20V4M14.6 20v-7M20 20V8"/></svg><span>Climate</span></button>
+    <button class="tab" role="tab" id="tabTrip" aria-controls="viewTrip" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V12l2-5.2a1.8 1.8 0 011.7-1.1h8.6A1.8 1.8 0 0118 6.8l2 5.2v4.5M4 12h16M6 16.5v2M18 16.5v2M4 16.5h16"/><circle cx="7.6" cy="14.2" r=".6"/><circle cx="16.4" cy="14.2" r=".6"/></svg><span>Trip</span></button>
     <button class="tab" role="tab" id="tabRadar" aria-controls="viewRadar" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12l6.2-6.2M12 7a5 5 0 105 5"/></svg><span>Radar</span></button>
     <button class="tab" role="tab" id="tabNFL" aria-controls="viewNFL" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9.5" ry="5.6" transform="rotate(-45 12 12)"/><path d="M9.6 14.4l4.8-4.8M10.4 11.2l2.4 2.4M11.2 10.4l2.4 2.4"/></svg><span>NFL</span></button>
     <button class="tab" role="tab" id="tabStadiums" aria-controls="viewStadiums" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.5s-6.5-5.6-6.5-10.6a6.5 6.5 0 0113 0c0 5-6.5 10.6-6.5 10.6z"/><circle cx="12" cy="10.8" r="2.3"/></svg><span>Stadiums</span></button>
@@ -111,7 +112,7 @@
   <div class="view" id="viewAccuracy" role="tabpanel" aria-labelledby="tabAccuracy" hidden>
     <div class="acc-controls">
       <div class="seg" id="accLoc" role="group" aria-label="Location">
-        <button data-loc="vallejo">Vallejo</button><button data-loc="napa">Napa</button><button data-loc="both">Both</button>
+        <button data-loc="vallejo">Vallejo</button><button data-loc="napa">Napa</button><button data-loc="both" title="Vallejo and Napa together">Both</button><button data-loc="tahoe" title="South Lake Tahoe">Tahoe</button>
       </div>
     </div>
     <div class="healthrow" id="accHealth"></div>
@@ -152,7 +153,7 @@
       <details class="how">
         <summary>How scoring works</summary>
         <ul>
-          <li><b>Window:</b> each forecast is saved at 6am Pacific and covers 6am to 6am the next day. Observations: Napa uses Napa County Airport. Vallejo has no official station, so its temperatures, wind and humidity are the average of four nearby stations (north Vallejo, Hercules, Benicia and Cordelia; any one more than 4° off the others is dropped that hour). None of those measure rain, so whether and when it rained comes from Napa County Airport, the closest rain gauge, and the rain total is a blend of the Napa and Concord airport gauges, weighted toward Napa because it is closer.</li>
+          <li><b>Window:</b> each forecast is saved at 6am Pacific and covers 6am to 6am the next day. Observations: Napa uses Napa County Airport; South Lake Tahoe uses South Lake Tahoe Airport (snow there counts as precipitation, measured as melted water). Vallejo has no official station, so its temperatures, wind and humidity are the average of four nearby stations (north Vallejo, Hercules, Benicia and Cordelia; any one more than 4° off the others is dropped that hour). None of those measure rain, so whether and when it rained comes from Napa County Airport, the closest rain gauge, and the rain total is a blend of the Napa and Concord airport gauges, weighted toward Napa because it is closer.</li>
           <li><b>High / low miss:</b> forecast highest and lowest hourly temperature in the window minus the observed highest and lowest.</li>
           <li><b>Hourly miss:</b> the average gap between the forecast and observed temperature, hour by hour, across the 24 hours.</li>
           <li><b>Rain:</b> a source “calls rain” when any hour shows rain, storms or snow, or a 50%+ chance. Observed rain is any station report of rain, drizzle, showers or storms. Hit = called and it rained; Miss = it rained without a call; False alarm = called but stayed dry.</li>
@@ -168,7 +169,8 @@
           <li><b>Wind and gusts:</b> hourly wind is scored like hourly temperature. The peak gust is each source's strongest forecast gust in the window against the strongest gust any station report carried (stations only report gusts when it is gusty; on calm days the strongest steady wind stands in). The Best forecast corrects each source's wind and gusts for how windy or calm it has run in that town over the last 14 scored days; humidity leans are tracked but not corrected, because correcting them did not help on past days.</li>
           <li><b>How far ahead:</b> forecasts are saved for today and the next five days and each is scored when its day arrives. A range that doesn't have enough scored days yet borrows its weights and corrections from the nearest shorter range.</li>
           <li><b>Rain memory:</b> rain chance, timing and amount weights come from the last 10 days when rain was in play (it rained or a source called for it), not just the last 14 days, so a dry spell doesn't leave one wet day deciding who leads.</li>
-          <li><b>Right now:</b> for Vallejo and Napa, the "now" temperature is what the stations are reading, and the next few hours of the Best forecast are nudged toward it (the nudge fades by about two-thirds every 3 hours). The 6am locked-in forecast gets the same nudge from the 6am reading.</li>
+          <li><b>South Lake Tahoe:</b> scored the same way but always on its own: its mountain weather never mixes into the Vallejo + Napa record ("Both"), and its Best forecast uses its own weights and corrections once it has 3 fully scored days.</li>
+          <li><b>Right now:</b> for Vallejo, Napa and South Lake Tahoe, the "now" temperature is what the stations are reading, and the next few hours of the Best forecast are nudged toward it (the nudge fades by about two-thirds every 3 hours). The 6am locked-in forecast gets the same nudge from the 6am reading.</li>
           <li><b>Seasons:</b> meteorological (Winter Dec–Feb, Spring Mar–May, Summer Jun–Aug, Fall Sep–Nov) and Bay Area wet (Nov–Apr) vs. dry (May–Oct).</li>
         </ul>
       </details>
@@ -195,6 +197,11 @@
     <p class="hint">Radar: NEXRAD composite from the Iowa Environmental Mesonet, updated every 5 minutes. Lightning: NOAA's GOES-West satellite lightning mapper, checked every 5 minutes (it can run a few minutes behind). A phone alert goes out when lightning is within 20 miles, and for any National Weather Service alert for Vallejo or Napa.</p>
   </div>
 
+  <!-- ================= Trip ================= -->
+  <div class="view" id="viewTrip" role="tabpanel" aria-labelledby="tabTrip" hidden>
+    <div id="tripBody"><p class="empty">Loading…</p></div>
+  </div>
+
   <!-- ================= NFL ================= -->
   <div class="view" id="viewNFL" role="tabpanel" aria-labelledby="tabNFL" hidden>
     <div id="nflBody"><p class="empty">Loading…</p></div>
@@ -207,6 +214,7 @@
 
   <footer>
     Data: National Weather Service (api.weather.gov), Open-Meteo (open-meteo.com, CC BY 4.0),
+    Caltrans (road conditions, chain controls and cameras: cwwp2.dot.ca.gov, roads.dot.ca.gov),
     MET Norway (api.met.no, CC BY 4.0), Pirate Weather (pirateweather.net), Tomorrow.io, WeatherAPI.com, Visual Crossing, OpenWeatherMap; ECMWF, GFS, ICON, GEM, HRRR and NBM model data via Open-Meteo. Station readings: NWS and CWOP via api.weather.gov. Climate records and normals: ACIS (rcc-acis.org), NOAA Regional Climate Centers. Air quality: CAMS via Open-Meteo. Radar: NEXRAD via Iowa Environmental Mesonet. Lightning: NOAA GOES-18 GLM. NFL schedule: ESPN. Maps: Leaflet, &copy; OpenStreetMap contributors. Place search by Open-Meteo Geocoding.
   </footer>
 </div>

@@ -40,3 +40,5 @@ jobs:
         run: node tests/climo.test.mjs
       - name: Feels-like math
         run: node tests/feels.test.mjs
+      - name: Trip tab helpers
+        run: node tests/trip.test.mjs

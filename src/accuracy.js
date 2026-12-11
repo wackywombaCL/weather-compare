@@ -1,10 +1,10 @@
 // Accuracy tab: reads data/scores.json, data/status.json and the saved 6am forecasts written by the daily job.
-import { SOURCES, PRESETS, isNum, mean, dayKey } from "./sources.js";
+import { SOURCES, PRESETS, HOME_LOCS, TRACKED_LOCS, isNum, mean, dayKey } from "./sources.js";
 import { dayScore, rating, PSEUDO, bestRecord } from "./skill.js";
 import { state, store, $, esc, T, D, A, R, W, fmtTime, fmtDayLong, lineChart, cvt, srcName, srcShort, isSelected, toggleSel, selColor, badge, renderAll } from "./app.js";
 
 const TZ = "America/Los_Angeles";
-const LOC_IDS = ["vallejo", "napa"];
+const LOC_IDS = TRACKED_LOCS;
 const LEAD_NAMES = { 0: "Same day", 1: "1 day ahead", 2: "2 days ahead", 3: "3 days ahead", 4: "4 days ahead", 5: "5 days ahead" };
 const acc = { scores: null, status: null, today: null, problem: null, loading: null, loaded: false, loc: null, period: "all", lead: 0, snaps: {} };
 export const accData = () => acc;
@@ -105,8 +105,8 @@ function currentLoc() {
   if (!acc.loc) acc.loc = store.get("wc.accLoc", LOC_IDS.includes(state.loc.id) ? state.loc.id : "vallejo");
   return acc.loc;
 }
-const locsFor = l => l === "both" ? LOC_IDS : [l];
-const locName = id => PRESETS[id]?.name.replace(", CA", "") || id;
+const locsFor = l => l === "both" ? HOME_LOCS : [l];
+const locName = id => id === "tahoe" ? "Tahoe" : PRESETS[id]?.name.replace(", CA", "") || id;
 
 // ---------- Render ----------
 export function renderAccuracy() {

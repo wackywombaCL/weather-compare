@@ -18,7 +18,7 @@
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
-import { SOURCES, PRESETS, isRainyHour, setRequestInit, setKeyProvider, getJSON, dayKey, localHour, localHourStart, isNum, mean, mode, cToF } from "../src/sources.js";
+import { SOURCES, PRESETS, HOME_LOCS, TRACKED_LOCS, isRainyHour, setRequestInit, setKeyProvider, getJSON, dayKey, localHour, localHourStart, isNum, mean, mode, cToF } from "../src/sources.js";
 import { recentScores, smartWeights, PSEUDO_NAMES, elementSkill, elementWeights, BEST_MIN_DAYS, bestRecord, rating, BEST_METHOD } from "../src/skill.js";
 import { trimHistory } from "./trim.mjs";
 import { refreshClimate } from "./climate.mjs";
@@ -29,11 +29,11 @@ export const TZ = "America/Los_Angeles";
 export const SET_HOUR = 6;
 export const LEADS = [0, 1, 2, 3, 4, 5];
 const LEAD_WORD = ["today", "tomorrow", "day after", "3 days out", "4 days out", "5 days out"];
-const LOCATIONS = [PRESETS.vallejo, PRESETS.napa];
+const LOCATIONS = TRACKED_LOCS.map(id => PRESETS[id]);
 // Observation stations to try first; the nearest NWS stations for the point are tried after these.
 // Vallejo has no NWS station of its own; Napa County Airport (KAPC) is ~7.5 mi away, much closer
 // (and more similar) than Travis AFB (KSUU, ~20 mi inland), which NWS lists first for Vallejo.
-const STATION_PREF = { napa: ["KAPC"], vallejo: ["KAPC"] };
+const STATION_PREF = { napa: ["KAPC"], vallejo: ["KAPC"], tahoe: ["KTVL"] };
 // Vallejo temperatures, wind and humidity come from an average of nearby bay-side stations
 // (src/stations.js), since Napa airport runs much colder on clear nights. Rain still comes from
 // KAPC: those stations don't report precipitation through the feed.
@@ -288,7 +288,9 @@ async function refreshBias(scores, dataDir, now) {
 }
 
 // ---------- 2. SCORE ----------
-const rainy = o => (isNum(o.precip) && o.precip > 0) || /rain|drizzle|shower|thunder/i.test(o.text || "") || o.present.some(w => /rain|drizzle|shower|thunder/i.test(w));
+// Rain or snow: anything falling counts (snow matters at South Lake Tahoe).
+const WET_WORDS = /rain|drizzle|shower|thunder|snow|sleet|ice pellets|wintry/i;
+const rainy = o => (isNum(o.precip) && o.precip > 0) || WET_WORDS.test(o.text || "") || o.present.some(w => WET_WORDS.test(w));
 const miles = (a, b) => { const R = 3958.8, r = x => x * Math.PI / 180; const dl = r(b[0] - a[0]), dn = r(b[1] - a[1]); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 
 export async function stationCandidates(loc) {
@@ -488,17 +490,18 @@ async function notify({ title, body, tags }, log) {
 // Sunday scorecard: how the Best forecast and each source did over the last 7 scored days.
 export function weeklySummary(scores) {
   const ids = SOURCES.map(s => s.id), short = id => scores.sources?.[id]?.short || SOURCES.find(s => s.id === id)?.short || id;
-  const pool = scores.days.filter(d => (d.lead ?? 0) === 0 && !d.partial);
+  // The headline numbers are for the two home towns; South Lake Tahoe gets its own figure in the town list.
+  const all0 = scores.days.filter(d => (d.lead ?? 0) === 0 && !d.partial), pool = all0.filter(d => HOME_LOCS.includes(d.loc));
   const dates = [...new Set(pool.map(d => d.date))].sort().slice(-7);
   if (dates.length < 3) return null;
-  const week = pool.filter(d => dates.includes(d.date));
+  const week = pool.filter(d => dates.includes(d.date)), weekAll = all0.filter(d => dates.includes(d.date));
   const rs = recentScores(week, { lead: 0, n: 7 }).scores;
   const ranked = ids.filter(id => rs[id]?.n >= Math.ceil(week.length / 2)).map(id => [id, rs[id].score]).sort((a, b) => b[1] - a[1]);
   if (ranked.length < 2) return null;
   const lines = [];
   const rec = bestRecord(week, { lead: 0, ids });
   if (rec) {
-    const towns = LOCATIONS.map(l => { const r = bestRecord(week, { locs: [l.id], lead: 0, ids }); return r ? `${l.name.replace(", CA", "")} ${Math.round(r.score)}` : null; }).filter(Boolean).join(", ");
+    const towns = LOCATIONS.map(l => { const r = bestRecord(weekAll, { locs: [l.id], lead: 0, ids }); return r ? `${l.name.replace(", CA", "")} ${Math.round(r.score)}` : null; }).filter(Boolean).join(", ");
     lines.push(`Best forecast: ${Math.round(rec.score)} (${rating(rec.score).label}), #${rec.rank} of ${rec.of}${towns ? ` · ${towns}` : ""}`);
     lines.push(`It beat the plain average on ${rec.beatAvg} of ${rec.nAvg} forecasts and every single source on ${rec.beatAll}. Typical miss: high ${rec.hiMAE.toFixed(1)}°, low ${rec.loMAE.toFixed(1)}°.`);
   }
@@ -569,7 +572,7 @@ export async function run({ dataDir, now = Date.now(), force = false, log = cons
     }
     problems.push(...p.map(x => `${SOURCES.find(s => s.id === x.source)?.name || x.source} (${x.loc}): ${x.error}`));
     // Rain alert for today
-    const lines = LOCATIONS.map(l => { const r = rainOutlook(snap, l.id, now); return r ? `${l.name.replace(", CA", "")}: ${r.now ? "rain already starting" : "starting around " + fmtTime(r.t)} (${r.n} of ${r.of} sources, avg ${r.avgPop}% chance)` : null; }).filter(Boolean);
+    const lines = LOCATIONS.filter(l => HOME_LOCS.includes(l.id)).map(l => { const r = rainOutlook(snap, l.id, now); return r ? `${l.name.replace(", CA", "")}: ${r.now ? "rain already starting" : "starting around " + fmtTime(r.t)} (${r.n} of ${r.of} sources, avg ${r.avgPop}% chance)` : null; }).filter(Boolean);
     if (lines.length) await notify({ title: "Rain likely today", body: lines.join("\n"), tags: "umbrella" }, log);
   } else log(`Not setting a forecast: it's ${hr}:xx Pacific (window is ${SET_HOUR}–${SET_HOUR + 4}am).`);
 

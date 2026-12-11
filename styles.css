@@ -580,3 +580,63 @@ tr.blendrow .sbar { background: var(--surface); }
 @media (max-width: 640px) { .tab { font-size: 10.5px; } .tab .ti { width: 21px; height: 21px; } }
 #accLead { overflow-x: auto; scrollbar-width: none; }
 #accLead::-webkit-scrollbar { display: none; }
+
+/* ---------- Trip tab ---------- */
+.trip-now { margin-bottom: 14px; border-left: 5px solid var(--border); }
+.trip-now.lvl-ok { border-left-color: var(--good); }
+.trip-now.lvl-note { border-left-color: var(--warning); }
+.trip-now.lvl-sig { border-left-color: var(--critical); }
+.trip-kicker { font-size: 12px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.trip-big { font-size: 20px; font-weight: 700; margin: 4px 0 6px; line-height: 1.25; }
+.trip-sub { font-size: 13.5px; color: var(--text-2); margin: 4px 0; }
+.trip-rule { font-size: 13.5px; margin: 6px 0; }
+.trip-list { margin: 6px 0; padding-left: 18px; font-size: 13.5px; }
+.trip-list li { margin: 5px 0; }
+.trip-list .tl-3 { font-weight: 700; color: var(--critical); }
+.trip-list .tl-2 { font-weight: 600; }
+#tripBody .panel { margin-bottom: 14px; }
+#tripBody h3 { font-size: 15px; margin: 0 0 8px; }
+.trip-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.trip-day { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface-2); border-top: 4px solid var(--border); }
+.trip-day.lvl-ok { border-top-color: var(--good); }
+.trip-day.lvl-note { border-top-color: var(--warning); }
+.trip-day.lvl-sig { border-top-color: var(--critical); }
+.trip-dayhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.trip-out { margin: 6px 0; }
+.trip-nums { display: grid; gap: 2px; font-size: 13.5px; margin: 6px 0; }
+.trip-nums b { font-weight: 600; }
+.trip-road { padding: 8px 0; border-top: 1px solid var(--border); }
+.trip-road:first-of-type { border-top: 0; padding-top: 0; }
+.trip-road .tr-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.trip-road .tr-top .flag { margin-left: auto; }
+.trip-more { margin-top: 8px; font-size: 13.5px; }
+.trip-more summary { cursor: pointer; color: var(--text-2); font-weight: 600; }
+.trip-hw { padding: 6px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.trip-hw:first-of-type { border-top: 0; }
+.trip-area { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); font-weight: 600; margin-top: 8px; }
+.trip-sign { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; background: #1a1a1a; color: #ffb000; padding: 2px 7px; border-radius: 5px; }
+.trip-seg { margin-bottom: 10px; overflow-x: auto; }
+.trip-seg button { white-space: nowrap; }
+.trip-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.trip-table th, .trip-table td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--border); white-space: nowrap; }
+.trip-table thead th { font-size: 11.5px; color: var(--text-3); font-weight: 600; border-top: 0; }
+.trip-table tbody th { text-align: left; font-weight: 600; }
+.trip-table tbody th .sub2 { display: block; }
+.trip-table tr.pass { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.trip-table .hot { font-weight: 700; color: var(--critical); }
+.trip-hours { border-collapse: collapse; margin-top: 10px; }
+.trip-hours td { text-align: center; padding: 4px 7px; min-width: 44px; border-radius: 8px; }
+.trip-hours td.snowy { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.trip-hours .th-t { font-size: 11px; color: var(--text-3); }
+.trip-hours .th-i { font-size: 20px; line-height: 1.2; }
+.trip-hours .th-v { font-weight: 650; }
+.trip-hours .th-s { font-size: 11px; min-height: 15px; white-space: nowrap; }
+.trip-hours .th-g { font-size: 11px; color: var(--text-2); }
+.trip-cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.trip-cams a { display: block; text-decoration: none; border-radius: 10px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
+.trip-cams img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--surface-2); }
+.trip-cams span { display: block; padding: 4px 8px; font-size: 12px; font-weight: 600; }
+.trip-cams a.dead img { visibility: hidden; height: 0; aspect-ratio: auto; }
+.trip-cams a.dead span::after { content: " · camera offline"; font-weight: 400; color: var(--text-3); }
+.trip-alerts { margin-bottom: 14px; }
+@media (max-width: 640px) { .tab { font-size: 10px; padding-left: 1px; padding-right: 1px; } .trip-big { font-size: 18px; } .trip-table { font-size: 12.5px; } .trip-table tbody th .sub2 { font-size: 11px; } }
