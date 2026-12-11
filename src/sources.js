@@ -6,6 +6,8 @@
 export const PRESETS = {
   vallejo: { id: "vallejo", name: "Vallejo, CA", lat: 38.1041, lon: -122.2566, tz: "America/Los_Angeles", country: "US" },
   napa:    { id: "napa",    name: "Napa, CA",    lat: 38.2975, lon: -122.2869, tz: "America/Los_Angeles", country: "US" },
+  // A quick-pick location only: forecasts from every source, but not scored or tracked.
+  tahoe:   { id: "tahoe",   name: "South Lake Tahoe, CA", lat: 38.9399, lon: -119.9772, tz: "America/Los_Angeles", country: "US" },
 };
 
 // Sources still to be added once API keys are in hand.
