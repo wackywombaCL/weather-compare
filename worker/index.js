@@ -39,7 +39,38 @@ function same(a, b) {
   return d === 0;
 }
 
+// ---------- Clock: starts the repo's GitHub jobs on time ----------
+// GitHub's own schedules have been running hours late or not at all, so this Worker's Cron
+// Trigger (every 5 minutes, wrangler.toml) starts them instead, through GitHub's
+// workflow_dispatch API. Needs the GH_DISPATCH_TOKEN secret: a fine-grained token for this
+// repository only, with "Actions: read and write". The GitHub schedules stay on as a backup
+// (the jobs check whether their work is already done).
+const REPO = "wackywombaCL/weather-compare";
+export function dueJobs(d) {
+  const h = d.getUTCHours(), m = d.getUTCMinutes() - d.getUTCMinutes() % 5, dow = d.getUTCDay();
+  const jobs = ["lightning.yml"];                                        // storms + NFL alerts: every 5 min
+  if (m === 10 || m === 40) jobs.push("widget.yml");                     // widget, roads, chain alerts, trip backstop
+  if (m === 45) jobs.push("stadiums.yml");                               // hourly
+  if (m === 15 && h % 2 === 0) jobs.push("nfl.yml");                     // every 2 hours
+  if (m === 35 && dow === 2 && (h === 7 || h === 8)) jobs.push("nfl.yml"); // Tuesday 12:35am Pacific roll-over
+  if (m === 5 && [13, 14, 15, 16, 18].includes(h)) jobs.push("daily.yml"); // 6am Pacific forecast + retries
+  if (m === 30 && h === 17) jobs.push("trip.yml");                       // 9:30am PST trip update
+  if (m === 0 && h === 0 && d.getUTCMonth() === 11 && d.getUTCDate() === 27) jobs.push("trip.yml"); // Dec 26, 4pm PST final call
+  return jobs;
+}
+async function dispatch(env, wf) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${wf}/dispatches`, {
+    method: "POST", body: JSON.stringify({ ref: "main" }),
+    headers: { Authorization: `Bearer ${env.GH_DISPATCH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "weather-compare-clock", "X-GitHub-Api-Version": "2022-11-28" },
+  });
+  if (!r.ok) console.log(`dispatch ${wf}: HTTP ${r.status} ${await r.text()}`);
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    if (!env.GH_DISPATCH_TOKEN) { console.log("No GH_DISPATCH_TOKEN: not starting jobs"); return; }
+    ctx.waitUntil(Promise.all(dueJobs(new Date(event.scheduledTime)).map(wf => dispatch(env, wf))));
+  },
   async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
     if (req.method !== "GET") return json(req, 405, { error: "GET only" });

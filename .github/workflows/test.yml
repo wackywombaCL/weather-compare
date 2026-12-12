@@ -44,3 +44,5 @@ jobs:
         run: node tests/trip.test.mjs
       - name: Saved NFL game forecasts
         run: node tests/nfl-saved.test.mjs
+      - name: Worker clock schedule
+        run: node tests/clock.test.mjs

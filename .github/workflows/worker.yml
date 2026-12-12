@@ -24,7 +24,9 @@ jobs:
           TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CODE: ${{ secrets.ACCESS_CODE }}
+          DISPATCH: ${{ secrets.GH_DISPATCH_TOKEN }}
         run: |
+          if [ -n "$DISPATCH" ]; then echo "dispatch=true" >> "$GITHUB_OUTPUT"; fi
           if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ] || [ -z "$CODE" ]; then
             echo "::notice::Key server not deployed: add the CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and ACCESS_CODE secrets first."
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -52,3 +54,15 @@ jobs:
           WEATHERAPI_KEY: ${{ secrets.WEATHERAPI_KEY }}
           VISUALCROSSING_KEY: ${{ secrets.VISUALCROSSING_KEY }}
           OWM_KEY: ${{ secrets.OWM_KEY }}
+      # Token that lets the Worker's clock start the GitHub jobs (optional; see worker/index.js).
+      - name: Save the job-starter token
+        if: steps.cf.outputs.ready == 'true' && steps.cf.outputs.dispatch == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          secrets: |
+            GH_DISPATCH_TOKEN
+        env:
+          GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}

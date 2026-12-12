@@ -4,3 +4,7 @@ name = "weather-compare-proxy"
 main = "index.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
+
+# Starts the GitHub jobs on time (see "Clock" in index.js).
+[triggers]
+crons = ["*/5 * * * *"]
