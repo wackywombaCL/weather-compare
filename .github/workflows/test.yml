@@ -42,3 +42,5 @@ jobs:
         run: node tests/feels.test.mjs
       - name: Trip tab helpers
         run: node tests/trip.test.mjs
+      - name: Saved NFL game forecasts
+        run: node tests/nfl-saved.test.mjs

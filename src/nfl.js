@@ -9,7 +9,7 @@ import { addBest } from "./stadiumskill.js";
 import { loadData, blendNote } from "./stadiumsview.js";
 import { icon, wmoInfo, getJSON, isNum } from "./sources.js";
 import { rating } from "./skill.js";
-import { LIMITS, fetchStadiumWeather, gameWeather, flagsFor, modelAgreement, windVsField, fieldRuns, compass, MODEL_NAMES } from "./nflwx.js";
+import { LIMITS, fetchStadiumWeather, unpackGameRows, gameWeather, flagsFor, modelAgreement, windVsField, fieldRuns, compass, MODEL_NAMES } from "./nflwx.js";
 
 const RAW = "https://raw.githubusercontent.com/wackywombaCL/weather-compare/main/data/nfl.json";
 const MY_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -122,12 +122,17 @@ async function weatherFor(v) {
   const key = `wc.nflwx2.${v.lat.toFixed(2)},${v.lon.toFixed(2)}`;
   const hit = store.get(key, null);
   if (hit && Date.now() - hit.at < 30 * 60e3) return hit.data;
-  const data = await fetchStadiumWeather(v.lat, v.lon);
-  store.set(key, { at: Date.now(), data });
-  return data;
+  try {
+    const data = await fetchStadiumWeather(v.lat, v.lon);
+    store.set(key, { at: Date.now(), data });
+    return data;
+  } catch (e) {
+    if (hit && Date.now() - hit.at < 6 * 3600e3) return hit.data;   // live failed: a recent copy on this phone
+    throw e;
+  }
 }
 
-function gameCard(g, v, wx, flags, gw, agree, W) {
+function gameCard(g, v, wx, flags, gw, agree, W, savedAt, err) {
   const kick = Date.parse(g.date);
   const tz = wx?.tz;
   const slots = gw?.slots || [];
@@ -157,9 +162,10 @@ function gameCard(g, v, wx, flags, gw, agree, W) {
       ${wx ? `<div class="gsub">Forecast: ${W ? `<b>best blend</b> · ${esc(blendNote(W))} <span class="sub2">(last ${W.n} checked days ${W.from === "stadium" ? "here" : "at all stadiums"}; <a href="${location.pathname.includes("/nfl/") ? "../#stadiums" : "#stadiums"}">details</a>)</span>` : `Open-Meteo blend <span class="sub2">(the best blend starts once the daily stadium tracking has a few days of results)</span>`}</div>` : ""}
       ${agree ? `<div class="gsub agree">Models agree: <span class="conf conf-${agree.level.toLowerCase()}" title="${esc(agree.n)} models (${esc(Object.values(MODEL_NAMES).join(", "))})">${agree.level}</span> <span class="sub2">${esc(agree.notes.join(" · "))}</span></div>` : ""}
     </header>
-    ${flags.length ? `<div class="flags">${flags.map(x => `<span class="flag ${x.lvl}">${x.ic} ${esc(x.t)}</span>`).join("")}</div>` : `<div class="flags"><span class="flag ok">✓ No significant weather expected</span></div>`}
+    ${flags.length ? `<div class="flags">${flags.map(x => `<span class="flag ${x.lvl}">${x.ic} ${esc(x.t)}</span>`).join("")}</div>` : wx ? `<div class="flags"><span class="flag ok">✓ No significant weather expected</span></div>` : ""}
     ${wx ? `<div class="scroll"><table class="gtable"><thead><tr>${slots.map((t, i) => `<th>${labels[i] ? `<div class="slot">${labels[i]}</div>` : `<div class="slot">&nbsp;</div>`}${esc(hourLbl(t, MY_TZ))}</th>`).join("")}</tr></thead><tbody><tr>${cells}</tr></tbody></table></div>`
-         : `<p class="empty">Forecast not available yet.</p>`}
+         : `<p class="empty">${err ? `Couldn't load the forecast (${esc(err)}). Pull to refresh in a few minutes.` : "Forecast not available yet."}</p>`}
+    ${savedAt ? `<p class="sub2" style="margin:6px 0 0">Saved forecast from ${esc(kickLbl(savedAt, MY_TZ))}: the live update couldn't load${err ? ` (${esc(err)})` : ""}.</p>` : ""}
     ${final ? `<p class="sub2" style="margin:6px 0 0">Game is over: weather shown is the model's analysis of game time.</p>` : ""}
   </article>`;
 }
@@ -169,14 +175,20 @@ export async function showNFL(force = false) {
   if (!loaded || force) {
     el.innerHTML = `<p class="empty">Loading this week's games…</p>`;
     loaded = (async () => {
-      const [sched, skill] = await Promise.all([loadSchedule(), loadData("stadiums/skill.json")]);
+      const [sched, skill, saved] = await Promise.all([loadSchedule(), loadData("stadiums/skill.json"), loadData("stadiums/games.json")]);
       if (!sched?.games?.length) return { sched };
       const games = await Promise.all(sched.games.map(async g => {
         const v = await venueFor(g);
         let wx = null, err = null;
         let W = null;
-        if (v.roof === "open" && isNum(v.lat)) { try { wx = await weatherFor(v); W = addBest(wx, skill, stadiumKey(v)); } catch (e) { err = e.message; } }
-        return { g, v, wx, err, W };
+        let savedAt = null;
+        if (v.roof === "open" && isNum(v.lat)) {
+          try { wx = await weatherFor(v); } catch (e) { err = e.status === 429 ? "Open-Meteo is limiting requests from this network right now" : e.message; }
+          // Live forecast failed: use the copy saved by the stadium job (refreshed every ~3 hours).
+          if (!wx && saved?.games?.[g.id]) { wx = unpackGameRows(saved.games[g.id]); savedAt = saved.updated; }
+          if (wx) { try { W = addBest(wx, skill, stadiumKey(v)); } catch {} }
+        }
+        return { g, v, wx, err, W, savedAt };
       }));
       return { sched, games };
     })();
@@ -204,13 +216,14 @@ export async function showNFL(force = false) {
       <span class="sub2">Schedule updated ${esc(kickLbl(sched.updated, MY_TZ))}${location.pathname.includes("/nfl/") ? "" : ` · <a href="nfl/">Open as its own app ↗</a>`}</span>
     </div>
     ${watch.length ? `<div class="panel watch"><h3>⚠️ Weather watch</h3><ul>${watch.map(x => `<li><a href="#g${esc(x.g.id)}">${helmet(x.g.away)}${helmet(x.g.home, true)} ${esc(x.g.short)}</a> · ${esc(kickLbl(Date.parse(x.g.date), MY_TZ))}${x.agree ? ` · <span class="conf conf-${x.agree.level.toLowerCase()}" title="How closely the ${esc(x.agree.n)} forecast models agree for this game${x.agree.notes.length ? ": " + esc(x.agree.notes.join(" · ")) : ""}">Models agree: ${x.agree.level}</span>` : ""}: ${x.flags.map(f => `<span class="flag ${f.lvl}">${f.ic} ${esc(f.t)}</span>`).join(" ")}</li>`).join("")}</ul></div>`
+      : upcoming.length && upcoming.every(x => !x.wx) ? `<div class="panel watch">The game forecasts couldn't load right now${upcoming.find(x => x.err)?.err ? ` (${esc(upcoming.find(x => x.err).err)})` : ""}. Try again in a few minutes.</div>`
       : upcoming.length ? `<div class="panel watch ok">✓ No significant weather expected for the rest of this week's outdoor games${upcoming.some(x => !x.wx) ? " (some forecasts aren't available yet)" : ""}.</div>`
       : `<div class="panel watch ok">This week's games are done. Next week's games and forecasts load at 12:30am Pacific on Tuesday.</div>`}
-    <div class="games">${upcoming.map(x => `<div id="g${esc(x.g.id)}">${gameCard(x.g, x.v, x.wx, x.flags, x.gw, x.agree, x.W)}</div>`).join("")}</div>
+    <div class="games">${upcoming.map(x => `<div id="g${esc(x.g.id)}">${gameCard(x.g, x.v, x.wx, x.flags, x.gw, x.agree, x.W, x.savedAt, x.err)}</div>`).join("")}</div>
     ${coveredUp.length ? `<div class="panel covered"><h3>Under a roof: weather won't matter</h3><ul>${coveredUp.map(x => `<li>${helmet(x.g.away)}${helmet(x.g.home, true)} ${esc(x.g.short)} · ${esc(kickLbl(Date.parse(x.g.date), MY_TZ))} · ${esc(x.v.name)} (${roofWord(x.v.roof)}${x.v.roof === "retractable" ? ", normally closed in bad weather" : ""})</li>`).join("")}</ul></div>` : ""}
     ${doneAll.length ? `<section class="donewk">
       <h2>Completed this week <span class="sub2">· until next week's games load (Tue 12:30am PT)</span></h2>
-      ${doneOut.length ? `<div class="games">${doneOut.map(x => `<div id="g${esc(x.g.id)}">${gameCard(x.g, x.v, x.wx, x.flags, x.gw, x.agree, x.W)}</div>`).join("")}</div>` : ""}
+      ${doneOut.length ? `<div class="games">${doneOut.map(x => `<div id="g${esc(x.g.id)}">${gameCard(x.g, x.v, x.wx, x.flags, x.gw, x.agree, x.W, x.savedAt, x.err)}</div>`).join("")}</div>` : ""}
       ${doneCov.length ? `<div class="panel covered"><ul>${doneCov.map(x => `<li>${helmet(x.g.away)}${helmet(x.g.home, true)} ${esc(x.g.short)} · ${esc(kickLbl(Date.parse(x.g.date), MY_TZ))} · ${esc(x.v.name)} (${roofWord(x.v.roof)})${scoreLine(x.g) ? ` · <b>${scoreLine(x.g)}</b>` : ""}</li>`).join("")}</ul></div>` : ""}
     </section>` : ""}
     <section id="nflAcc" style="margin-top:22px"></section>

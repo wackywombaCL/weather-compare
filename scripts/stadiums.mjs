@@ -13,13 +13,14 @@
 // SKILL: per stadium, lead and element (temperature, wind, rain), which models have been best
 //   over the last 14 days → weights for the best blend, plus tables for the tab.
 //                                                     → data/stadiums/skill.json
-// FORECAST (every 3 hours): the best-blend daily forecast for each stadium → data/stadiums/forecast.json
+// FORECAST (every 3 hours): the best-blend daily forecast for each stadium → data/stadiums/forecast.json,
+//   plus each upcoming game's hourly forecast from every model → data/stadiums/games.json
 import { readFile, writeFile, mkdir, readdir, unlink } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { setRequestInit, isNum, dayKey, localHour, localHourStart } from "../src/sources.js";
-import { TRACKED, stadiumKey } from "../src/stadiums.js";
-import { fetchStadiumWeather, NFL_MODELS } from "../src/nflwx.js";
+import { TRACKED, stadiumKey, findStadium } from "../src/stadiums.js";
+import { fetchStadiumWeather, NFL_MODELS, GAME_FIELDS } from "../src/nflwx.js";
 import { LEAD_DAYS, RECENT_DAYS, BEST, weightsFrom, dayWeightsFrom, addBest } from "../src/stadiumskill.js";
 import { observe, scoreModel, pack } from "./nfl-verify.mjs";
 
@@ -119,6 +120,20 @@ function dailySummary(wx, today) {
   });
 }
 
+// A game's hours (48 h before kickoff through overtime) from every model, compact: start time +
+// one array per field (unpacked by unpackGameRows in src/nflwx.js).
+export function gameRows(models, kick) {
+  const from = Math.floor(kick / H) * H - 49 * H, to = from + 54 * H;
+  const out = {};
+  for (const [m, rows] of Object.entries(models)) {
+    if (m === BEST) continue;
+    const hs = rows.filter(([t]) => t >= from && t < to);
+    if (!hs.length) continue;
+    out[m] = { t0: hs[0][0], ...Object.fromEntries(GAME_FIELDS.map(f => [f, hs.map(([, h]) => f === "qpf" ? r2(h[f]) : r1(h[f]))])) };
+  }
+  return out;
+}
+
 // ---------- Main ----------
 export async function run({ dataDir, now = Date.now(), log = console.log, stadiums = TRACKED } = {}) {
   const dir = path.join(dataDir, "stadiums");
@@ -129,10 +144,23 @@ export async function run({ dataDir, now = Date.now(), log = console.log, stadiu
   let changed = false;
 
   // LOCK + FORECAST
-  const forecastDue = now - (state.forecastAt || 0) >= FORECAST_EVERY;
+  const forecastDue = now - (state.forecastAt || 0) >= FORECAST_EVERY || !(await readJSON(path.join(dir, "games.json"), null));
   const fc = forecastDue ? { updated: now, stadiums: {} } : null;
   const locks = new Map();
   const lockFile = date => path.join(dir, "locks", `${date}.json`);
+  // This week's games at each stadium, so the NFL tab has a saved game forecast when the live
+  // Open-Meteo request fails on the phone (shared mobile IPs hit its rate limits).
+  const gw = forecastDue ? { updated: now, games: {} } : null;
+  const gamesAt = new Map();
+  if (gw) {
+    const sched = await readJSON(path.join(dataDir, "nfl.json"), null);
+    for (const g of sched?.games || []) {
+      const k = Date.parse(g.date);
+      if (g.status?.state === "post" || !(k > now - 5 * H && k < now + 10 * 864e5)) continue;
+      const st = findStadium(g.venue?.name);
+      if (st?.roof === "open") { const key = stadiumKey(st); gamesAt.set(key, [...(gamesAt.get(key) || []), g]); }
+    }
+  }
   for (const st of stadiums) {
     const key = stadiumKey(st), tz = state.tz[key];
     const lockDue = !tz || (state.locked[key] !== dayKey(now, tz) && localHour(now, tz) >= LOCK_HOUR);
@@ -142,6 +170,7 @@ export async function run({ dataDir, now = Date.now(), log = console.log, stadiu
     if (!wx?.tz || !Object.keys(wx.models).length) continue;
     state.tz[key] = wx.tz;
     const today = dayKey(now, wx.tz);
+    for (const g of gw ? gamesAt.get(key) || [] : []) gw.games[g.id] = { tz: wx.tz, models: gameRows(wx.models, Date.parse(g.date)) };
     const W = addBest(wx, skill, key, now);
     if (state.locked[key] !== today && localHour(now, wx.tz) >= LOCK_HOUR) {
       for (const d of LEAD_DAYS) {
@@ -166,6 +195,7 @@ export async function run({ dataDir, now = Date.now(), log = console.log, stadiu
     if (fc) fc.stadiums[key] = { name: st.name, tz: wx.tz, blend: !!wx.models[BEST], from: W?.from || null, lead: W?.lead || null, days: dailySummary(wx, today) };
   }
   for (const [date, rec] of locks) await writeJSON(lockFile(date), rec);
+  if (gw) await writeJSON(path.join(dir, "games.json"), gw);
   if (fc) { state.forecastAt = now; await writeJSON(path.join(dir, "forecast.json"), fc); changed = true; }
 
   // VERIFY

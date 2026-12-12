@@ -40,6 +40,15 @@ export async function fetchStadiumWeather(lat, lon) {
   return { tz: j.timezone, models };
 }
 
+// Saved game forecasts (data/stadiums/games.json, written by scripts/stadiums.mjs).
+export const GAME_FIELDS = ["temp", "feels", "qpf", "pop", "snow", "code", "wind", "gust", "wdir", "rh", "vis"];
+export function unpackGameRows(saved) {
+  const models = {};
+  for (const [m, c] of Object.entries(saved?.models || {}))
+    models[m] = c.temp.map((_, i) => [c.t0 + i * H, Object.fromEntries(GAME_FIELDS.map(f => [f, c[f]?.[i] ?? null]))]);
+  return { tz: saved?.tz, models };
+}
+
 // The 5 forecast hours for a game: 1 h before kickoff, the 3-hour game, 1 h for overtime.
 export const gameSlots = kick => { const h0 = Math.floor(kick / H) * H - H; return [0, 1, 2, 3, 4].map(i => h0 + i * H); };
 export function gameWeather(wx, kick) {
