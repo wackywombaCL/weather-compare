@@ -26,7 +26,8 @@ jobs:
           CODE: ${{ secrets.ACCESS_CODE }}
           DISPATCH: ${{ secrets.GH_DISPATCH_TOKEN }}
         run: |
-          if [ -n "$DISPATCH" ]; then echo "dispatch=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$DISPATCH" ]; then echo "dispatch=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::GH_DISPATCH_TOKEN secret is missing, so the Worker's clock can't start the jobs and they only run when GitHub's own (often late) schedule fires."; fi
           if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ] || [ -z "$CODE" ]; then
             echo "::notice::Key server not deployed: add the CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and ACCESS_CODE secrets first."
             echo "ready=false" >> "$GITHUB_OUTPUT"
