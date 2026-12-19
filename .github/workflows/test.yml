@@ -38,6 +38,8 @@ jobs:
         run: node tests/trim.test.mjs
       - name: Climate math
         run: node tests/climo.test.mjs
+      - name: NFL weather fixes (fog units, duplicate GFS, venues, clock change)
+        run: node tests/nflwx-fixes.test.mjs
       - name: Feels-like math
         run: node tests/feels.test.mjs
       - name: Trip tab helpers

@@ -148,7 +148,8 @@ export function localHourStart(dateKey, hour, tz) {
     const t = guess + off * 3600e3;
     if (dayKey(t, tz) === dateKey && localHour(t, tz) === hour) return t;
   }
-  return null;
+  // The hour doesn't exist (clocks jumped forward): use the next hour that does.
+  return hour < 23 ? localHourStart(dateKey, hour + 1, tz) : null;
 }
 
 // Daily rain totals (inches) from hourly amounts, for sources that don't give one per day.
