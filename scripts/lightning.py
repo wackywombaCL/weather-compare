@@ -14,7 +14,7 @@ for the app's Radar tab.
 Phone alerts need the NTFY_TOPIC secret. Without it the script just prints what it would send.
 Test anywhere with: LIGHTNING_TEST_LOC="lat,lon" DRY_RUN=1 python scripts/lightning.py
 """
-import json, math, os, re, sys, time, urllib.parse, urllib.request
+import json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
@@ -40,10 +40,20 @@ DRY = bool(os.environ.get("DRY_RUN"))
 SITE = "https://wackywombacl.github.io/weather-compare/#radar"
 
 
-def http(url, data=None, headers=None, timeout=30):
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+def http(url, data=None, headers=None, timeout=30, tries=3):
+    # Retries dropped connections, timeouts and server errors (S3 and NWS blip now and then).
+    for i in range(tries):
+        req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or i == tries - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            if i == tries - 1:
+                raise
+        time.sleep(2 * (i + 1))
 
 
 def miles(a, b):
@@ -98,6 +108,14 @@ def download(bucket, key):
     return http(f"https://{bucket}.s3.amazonaws.com/{key}", timeout=60)
 
 
+def safe_download(bucket, key):
+    try:
+        return download(bucket, key)
+    except Exception as e:
+        print("GLM download failed:", key.rsplit("/", 1)[-1], e)
+        return None
+
+
 def read_flashes(key, raw):
     # netCDF/HDF5 isn't thread-safe: files are downloaded in parallel but read one at a time.
     ds = netCDF4.Dataset("glm", memory=raw)
@@ -139,7 +157,12 @@ def main():
             print("GLM listing failed:", e)
             continue
         with ThreadPoolExecutor(8) as ex:
-            raws = list(ex.map(lambda k: download(bucket, k), keys))
+            raws = list(ex.map(lambda k: safe_download(bucket, k), keys))
+        # A file that still wouldn't download: stop just before it, so the next run picks it up.
+        if None in raws:
+            cut = raws.index(None)
+            print(f"GLM: {len(keys) - cut} file(s) failed to download; trying again next run")
+            keys, raws = keys[:cut], raws[:cut]
         results = [(k, read_flashes(k, raw)) for k, raw in zip(keys, raws)]
         for k, (near, n) in results:
             state["flashes"] += near
