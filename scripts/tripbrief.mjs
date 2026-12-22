@@ -41,7 +41,7 @@ export function buildBrief({ wx, odds, nws, roads, today, final = false }) {
     const s = day("echo", k), lake = day("slt", k), o = odds?.days[k];
     const bits = [];
     if (o) bits.push(`${o.p2}% chance of ${TRIP.sigSnow}+ in of snow at Echo Summit${o.p2 > 0 || o.p1 > 0 ? ` (1+ in: ${o.p1}%, 6+ in: ${o.p6}%)` : ""}`);
-    if (s) bits.push(`forecast ${inch(s.snow)}${o && o.hi >= 1 ? `, could be up to ${inch(o.hi)}` : ""}`);
+    if (s) bits.push(`forecast ${inch(s.snow)}${o && o.hi >= 1 ? o.hi > s.snow ? `, could be up to ${inch(o.hi)}` : ` (on the high side: 1 run in 10 brings ${inch(o.hi)}+)` : ""}`);
     if (isFinite(nws?.snow[k])) bits.push(`NWS: ${inch(nws.snow[k])}`);
     const win = snowWindows(hoursOf("echo", k));
     if (win.length) bits.push(`snow ${win.map(([a, b]) => `${hr(a)}–${hr(b)}`).join(", ")}`);
@@ -59,7 +59,7 @@ export function buildBrief({ wx, odds, nws, roads, today, final = false }) {
   if (text) lines.push(`NWS for the pass, ${text.name}: ${text.text}`);
   // Roads right now.
   const us50 = roads?.chain?.roads?.find(r => r.id === "us50"), t50 = (roads?.text?.["50"]?.sections || []).flatMap(s => s.items).filter(i => textLevel(i) > 0);
-  if (us50) lines.push(`Roads now: US-50 ${us50.rank ? `chain controls ${us50.worst} (${us50.active.map(p => p.name).join(", ")})` : "no chain controls"}${t50.length ? ". Caltrans: " + t50.join(" / ") : ", no restrictions"}.`);
+  if (us50) lines.push(`Roads now: US-50 ${us50.rank ? `chain controls ${us50.worst} (${[...new Set(us50.active.map(p => p.name))].join(", ")})` : "no chain controls"}${t50.length ? ". Caltrans: " + t50.join(" / ") : ", no restrictions"}.`);
   const left = Math.round((Date.parse(TRIP.depart + "T12:00:00Z") - Date.parse(today + "T12:00:00Z")) / 864e5);
   const head = trip ? `${VERDICT[trip.level].word}${trip.partial ? " (so far)" : ""}` : "No forecast yet";
   // The afternoon before free cancellation ends: lead with the decision.
