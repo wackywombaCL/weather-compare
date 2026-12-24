@@ -33,7 +33,7 @@ const LOCATIONS = TRACKED_LOCS.map(id => PRESETS[id]);
 // Observation stations to try first; the nearest NWS stations for the point are tried after these.
 // Vallejo has no NWS station of its own; Napa County Airport (KAPC) is ~7.5 mi away, much closer
 // (and more similar) than Travis AFB (KSUU, ~20 mi inland), which NWS lists first for Vallejo.
-const STATION_PREF = { napa: ["KAPC"], vallejo: ["KAPC"], tahoe: ["KTVL"] };
+const STATION_PREF = { napa: ["KAPC"], vallejo: ["KAPC"], vegas: ["KLAS"] };
 // Vallejo temperatures, wind and humidity come from an average of nearby bay-side stations
 // (src/stations.js), since Napa airport runs much colder on clear nights. Rain still comes from
 // KAPC: those stations don't report precipitation through the feed.
@@ -288,7 +288,7 @@ async function refreshBias(scores, dataDir, now) {
 }
 
 // ---------- 2. SCORE ----------
-// Rain or snow: anything falling counts (snow matters at South Lake Tahoe).
+// Rain or snow: anything falling counts (snow counts too).
 const WET_WORDS = /rain|drizzle|shower|thunder|snow|sleet|ice pellets|wintry/i;
 const rainy = o => (isNum(o.precip) && o.precip > 0) || WET_WORDS.test(o.text || "") || o.present.some(w => WET_WORDS.test(w));
 const miles = (a, b) => { const R = 3958.8, r = x => x * Math.PI / 180; const dl = r(b[0] - a[0]), dn = r(b[1] - a[1]); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
@@ -490,7 +490,7 @@ async function notify({ title, body, tags }, log) {
 // Sunday scorecard: how the Best forecast and each source did over the last 7 scored days.
 export function weeklySummary(scores) {
   const ids = SOURCES.map(s => s.id), short = id => scores.sources?.[id]?.short || SOURCES.find(s => s.id === id)?.short || id;
-  // The headline numbers are for the two home towns; South Lake Tahoe gets its own figure in the town list.
+  // The headline numbers are for the two home towns; Las Vegas gets its own figure in the town list.
   const all0 = scores.days.filter(d => (d.lead ?? 0) === 0 && !d.partial), pool = all0.filter(d => HOME_LOCS.includes(d.loc));
   const dates = [...new Set(pool.map(d => d.date))].sort().slice(-7);
   if (dates.length < 3) return null;

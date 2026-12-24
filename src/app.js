@@ -441,7 +441,7 @@ function renderBest() {
   el.innerHTML = `
     <div class="best-hero">
       <div class="best-main">
-        <div class="best-kicker">Best forecast · today${ownScores() ? "" : " · tuned on Vallejo + Napa"}${trackedLocs() && !ownScores() ? ` until Tahoe has ${BEST_MIN_DAYS} scored days (${fullDays(days, trackedLocs()).size} so far)` : ""}</div>
+        <div class="best-kicker">Best forecast · today${ownScores() ? "" : " · tuned on Vallejo + Napa"}${trackedLocs() && !ownScores() ? ` until Vegas has ${BEST_MIN_DAYS} scored days (${fullDays(days, trackedLocs()).size} so far)` : ""}</div>
         <div class="best-temps"><span class="i" aria-hidden="true">${wicon(t.cat, night && isNum(cur))}</span>${isNum(cur) ? `<span class="hi" title="${esc(nowTitle)}">${T(cur)}</span><span class="hl"><span title="Today's high">↑ ${T(t.hi)}</span><span title="Today's low">↓ ${T(t.lo)}</span></span>` : `<span class="hi">${T(t.hi)}</span><span class="lo">${T(t.lo)}</span>`}</div>
         <div class="cond">${esc(catLabel(t.cat, false))}${isNum(cur) ? " today" : ""}${sure(t, true) ? " · " + sure(t, true) : ""}</div>
         ${climo}

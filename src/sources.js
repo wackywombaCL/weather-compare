@@ -6,12 +6,12 @@
 export const PRESETS = {
   vallejo: { id: "vallejo", name: "Vallejo, CA", lat: 38.1041, lon: -122.2566, tz: "America/Los_Angeles", country: "US" },
   napa:    { id: "napa",    name: "Napa, CA",    lat: 38.2975, lon: -122.2869, tz: "America/Los_Angeles", country: "US" },
-  tahoe:   { id: "tahoe",   name: "South Lake Tahoe, CA", lat: 38.9399, lon: -119.9772, tz: "America/Los_Angeles", country: "US" },
+  vegas:   { id: "vegas",   name: "Las Vegas, NV", lat: 36.1147, lon: -115.1728, tz: "America/Los_Angeles", country: "US" },
 };
 // Towns whose forecasts are saved and scored every day. The two home towns share a combined
-// record ("Both"); South Lake Tahoe's mountain weather is always scored and weighted on its own.
+// record ("Both"); Las Vegas's desert weather is always scored and weighted on its own.
 export const HOME_LOCS = ["vallejo", "napa"];
-export const TRACKED_LOCS = [...HOME_LOCS, "tahoe"];
+export const TRACKED_LOCS = [...HOME_LOCS, "vegas"];
 
 // Sources still to be added once API keys are in hand.
 export const PENDING_SOURCES = [];

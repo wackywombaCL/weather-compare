@@ -32,7 +32,7 @@
       <div class="controls">
         <button class="btn preset" data-preset="vallejo">Vallejo</button>
         <button class="btn preset" data-preset="napa">Napa</button>
-        <button class="btn preset" data-preset="tahoe" title="South Lake Tahoe">Tahoe</button>
+        <button class="btn preset" data-preset="vegas" title="Las Vegas">Vegas</button>
         <button class="btn" id="geoBtn" title="Use my location">📍 Me</button>
       </div>
       <div class="search">
@@ -112,7 +112,7 @@
   <div class="view" id="viewAccuracy" role="tabpanel" aria-labelledby="tabAccuracy" hidden>
     <div class="acc-controls">
       <div class="seg" id="accLoc" role="group" aria-label="Location">
-        <button data-loc="vallejo">Vallejo</button><button data-loc="napa">Napa</button><button data-loc="both" title="Vallejo and Napa together">Both</button><button data-loc="tahoe" title="South Lake Tahoe">Tahoe</button>
+        <button data-loc="vallejo">Vallejo</button><button data-loc="napa">Napa</button><button data-loc="both" title="Vallejo and Napa together">Both</button><button data-loc="vegas" title="Las Vegas">Vegas</button>
       </div>
     </div>
     <div class="healthrow" id="accHealth"></div>
@@ -153,7 +153,7 @@
       <details class="how">
         <summary>How scoring works</summary>
         <ul>
-          <li><b>Window:</b> each forecast is saved at 6am Pacific and covers 6am to 6am the next day. Observations: Napa uses Napa County Airport; South Lake Tahoe uses South Lake Tahoe Airport (snow there counts as precipitation, measured as melted water). Vallejo has no official station, so its temperatures, wind and humidity are the average of four nearby stations (north Vallejo, Hercules, Benicia and Cordelia; any one more than 4° off the others is dropped that hour). None of those measure rain, so whether and when it rained comes from Napa County Airport, the closest rain gauge, and the rain total is a blend of the Napa and Concord airport gauges, weighted toward Napa because it is closer.</li>
+          <li><b>Window:</b> each forecast is saved at 6am Pacific and covers 6am to 6am the next day. Observations: Napa uses Napa County Airport; Las Vegas uses Harry Reid Airport. Vallejo has no official station, so its temperatures, wind and humidity are the average of four nearby stations (north Vallejo, Hercules, Benicia and Cordelia; any one more than 4° off the others is dropped that hour). None of those measure rain, so whether and when it rained comes from Napa County Airport, the closest rain gauge, and the rain total is a blend of the Napa and Concord airport gauges, weighted toward Napa because it is closer.</li>
           <li><b>High / low miss:</b> forecast highest and lowest hourly temperature in the window minus the observed highest and lowest.</li>
           <li><b>Hourly miss:</b> the average gap between the forecast and observed temperature, hour by hour, across the 24 hours.</li>
           <li><b>Rain:</b> a source “calls rain” when any hour shows rain, storms or snow, or a 50%+ chance. Observed rain is any station report of rain, drizzle, showers or storms. Hit = called and it rained; Miss = it rained without a call; False alarm = called but stayed dry.</li>
@@ -169,8 +169,8 @@
           <li><b>Wind and gusts:</b> hourly wind is scored like hourly temperature. The peak gust is each source's strongest forecast gust in the window against the strongest gust any station report carried (stations only report gusts when it is gusty; on calm days the strongest steady wind stands in). The Best forecast corrects each source's wind and gusts for how windy or calm it has run in that town over the last 14 scored days; humidity leans are tracked but not corrected, because correcting them did not help on past days.</li>
           <li><b>How far ahead:</b> forecasts are saved for today and the next five days and each is scored when its day arrives. A range that doesn't have enough scored days yet borrows its weights and corrections from the nearest shorter range.</li>
           <li><b>Rain memory:</b> rain chance, timing and amount weights come from the last 10 days when rain was in play (it rained or a source called for it), not just the last 14 days, so a dry spell doesn't leave one wet day deciding who leads.</li>
-          <li><b>South Lake Tahoe:</b> scored the same way but always on its own: its mountain weather never mixes into the Vallejo + Napa record ("Both"), and its Best forecast uses its own weights and corrections once it has 3 fully scored days.</li>
-          <li><b>Right now:</b> for Vallejo, Napa and South Lake Tahoe, the "now" temperature is what the stations are reading, and the next few hours of the Best forecast are nudged toward it (the nudge fades by about two-thirds every 3 hours). The 6am locked-in forecast gets the same nudge from the 6am reading.</li>
+          <li><b>Las Vegas:</b> scored the same way but always on its own: its desert weather never mixes into the Vallejo + Napa record ("Both"), and its Best forecast uses its own weights and corrections once it has 3 fully scored days.</li>
+          <li><b>Right now:</b> for Vallejo, Napa and Las Vegas, the "now" temperature is what the stations are reading, and the next few hours of the Best forecast are nudged toward it (the nudge fades by about two-thirds every 3 hours). The 6am locked-in forecast gets the same nudge from the 6am reading.</li>
           <li><b>Seasons:</b> meteorological (Winter Dec–Feb, Spring Mar–May, Summer Jun–Aug, Fall Sep–Nov) and Bay Area wet (Nov–Apr) vs. dry (May–Oct).</li>
         </ul>
       </details>

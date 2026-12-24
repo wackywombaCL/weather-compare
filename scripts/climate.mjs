@@ -15,9 +15,9 @@ export const CLIMATE_STATIONS = {
   vallejo: { sid: "USC00049219", name: "Vallejo cooperative station", lat: 38.1, lon: -122.1869 },
   napa: { sid: "USW00093227", name: "Napa County Airport", lat: 38.2075, lon: -122.2804, records: { sid: "USC00046074", name: "Napa State Hospital" } },
   // Precipitation here is rain plus melted snow; the airport does not report snowfall or snow depth.
-  tahoe: { sid: "USW00093230", name: "South Lake Tahoe Airport", lat: 38.8984, lon: -119.9962 },
+  vegas: { sid: "USW00023169", name: "Harry Reid Airport", lat: 36.0719, lon: -115.1634 },
 };
-const AIR_POINTS = { vallejo: [38.1041, -122.2566], napa: [38.2975, -122.2869], tahoe: [38.9399, -119.9772] };
+const AIR_POINTS = { vallejo: [38.1041, -122.2566], napa: [38.2975, -122.2869], vegas: [36.1147, -115.1728] };
 const RECORDS_EVERY = 7 * 24 * 3600e3;      // records are re-read weekly
 
 const acis = (kind, params) => getJSON(`https://data.rcc-acis.org/${kind}?params=${encodeURIComponent(JSON.stringify(params))}`, { tries: 3 });
