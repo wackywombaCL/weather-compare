@@ -1,12 +1,12 @@
 name: Trip update
 
 # The road-trip updates (scripts/tripbrief.mjs): 9:30am Pacific every morning (17:30 UTC in
-# winter), plus 6:30am (14:30 UTC) on the driving days; the script decides which is due.
+# winter), plus 7:30am (15:30 UTC) on the driving days; the script decides which is due.
 # The half-hourly widget job is the backstop if a run is skipped.
 on:
   schedule:
     - cron: "30 17 * * *"
-    - cron: "30 14 * * *"
+    - cron: "30 15 * * *"
   workflow_dispatch:
     inputs:
       force:

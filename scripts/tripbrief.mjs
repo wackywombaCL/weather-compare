@@ -1,6 +1,6 @@
 // Trip updates → data/trip.json and a phone notification:
 //  - every morning about 9:30am Pacific from TRIP.updatesFrom until the drive home
-//  - plus about 6:30am on each driving day, just before leaving
+//  - plus about 7:30am on each driving day, just before leaving
 // Each covers the drive (fog, wind, rain or snow at each stop at the time you'd pass it), the
 // weather at the destination for each day there, and the roads right now.
 //
@@ -17,7 +17,7 @@ import { notify } from "./ntfy.mjs";
 const fmt = (ms, o) => new Intl.DateTimeFormat("en-US", { timeZone: TRIP.tz, ...o }).format(ms);
 const hr = ms => fmt(ms, { hour: "numeric", minute: "2-digit" }).replace(":00", "").replace(" ", "").toLowerCase();
 const dayName = k => `${fmt(Date.parse(k + "T20:00:00Z"), { weekday: "short" })} ${+k.slice(8)}`;
-// Local clock time `hour` (e.g. 8 or 6.5) on day `k` → epoch ms.
+// Local clock time `hour` (e.g. 9 or 7.5) on day `k` → epoch ms.
 export const startOf = (k, hour) => { for (let t = Date.parse(k + "T00:00:00Z"); t < Date.parse(k + "T00:00:00Z") + 48 * 3600e3; t += 3600e3) if (pacDay(t) === k && +fmt(t, { hour: "numeric", hourCycle: "h23" }) === Math.floor(hour)) return t + (hour % 1) * 3600e3; return null; };
 const try_ = async (what, p, log) => { try { return await p; } catch (e) { log(`  ${what}: ${e.message}`); return null; } };
 export const role = k => k === TRIP.depart ? `drive there, leaving Napa ${hourLabel(TRIP.departHour)}` : k === TRIP.ret ? `drive home, leaving ${TRIP.place} ${hourLabel(TRIP.retHour)}` : `in ${TRIP.place}`;
@@ -83,11 +83,11 @@ export async function run({ dataDir, now = Date.now(), log = console.log, force 
   try { trip = JSON.parse(await readFile(file, "utf8")); } catch {}
   if (trip.trip !== TRIP.id) trip = { trip: TRIP.id, history: {} };   // a new trip: start fresh
   const mins = +fmt(now, { hour: "numeric", hourCycle: "h23" }) * 60 + +fmt(now, { minute: "numeric" }), backstop = process.env.BACKSTOP === "true";
-  // Which update is due? The pre-drive one (6:30am on a driving day) or the morning one (9:30am).
+  // Which update is due? The pre-drive one (7:30am on a driving day) or the morning one (9:30am).
   // The half-hourly job only steps in as a backstop, a good while after each should have gone.
   const preAt = TRIP.preDriveHour * 60, preDue = driveDays().includes(today) && trip.lastPre !== today && mins >= preAt - 10 + (backstop ? 30 : 0) && mins < 9 * 60 + 20;
   const mornDue = trip.lastRun !== today && mins >= 9 * 60 + 20 + (backstop ? 50 : 0);
-  if (!force && !preDue && !mornDue) { log(trip.lastRun === today ? `Trip update for ${today} already done.` : "No trip update due right now (6:30am on driving days, 9:30am every day)."); return null; }
+  if (!force && !preDue && !mornDue) { log(trip.lastRun === today ? `Trip update for ${today} already done.` : "No trip update due right now (7:30am on driving days, 9:30am every day)."); return null; }
   const pre = preDue && !force;
   const [wx, nws] = await Promise.all([try_("route forecast", fetchRouteWeather(), log), try_("NWS destination forecast", fetchNwsDest(), log)]);
   if (!wx && !nws) throw new Error("no forecasts available");

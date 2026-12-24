@@ -11,12 +11,12 @@ export const TRIP = {
   id: "vegas-2026-12",
   title: "Napa → Las Vegas",
   place: "Las Vegas", loc: "vegas",      // the Forecast tab location for the destination
-  depart: "2026-12-27", departHour: 8,    // Sunday morning, leaving Napa around 8am
-  ret: "2026-12-30", retHour: 10,         // Wednesday, leaving Las Vegas around 10am
+  depart: "2026-12-27", departHour: 9,    // Sunday morning, leaving Napa around 9am
+  ret: "2026-12-30", retHour: 9,          // Wednesday, leaving Las Vegas around 9am (9-10)
   tz: "America/Los_Angeles",
   miles: 575, hours: 9,                   // about, driving time with clear roads and no stops
   updatesFrom: "2026-12-24",              // daily 9:30am phone updates from here to the drive home
-  preDriveHour: 6.5,                      // and one at 6:30am on each driving day
+  preDriveHour: 7.5,                      // and one at 7:30am on each driving day, before leaving
   alertFrom: "2026-12-26",                // closures, chain controls and weather alerts go to the phone from here
 };
 const addDay = (key, n) => new Date(Date.parse(key + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);

@@ -55,7 +55,7 @@ export function dueJobs(d) {
   if (m === 35 && dow === 2 && (h === 7 || h === 8)) jobs.push("nfl.yml"); // Tuesday 12:35am Pacific roll-over
   if (m === 5 && [13, 14, 15, 16, 18].includes(h)) jobs.push("daily.yml"); // 6am Pacific forecast + retries
   if (m === 30 && h === 17) jobs.push("trip.yml");                       // 9:30am PST trip update
-  if (m === 30 && h === 14) jobs.push("trip.yml");                       // 6:30am PST pre-drive update (driving days; the script decides)
+  if (m === 30 && h === 15) jobs.push("trip.yml");                       // 7:30am PST pre-drive update (driving days; the script decides)
   return jobs;
 }
 async function dispatch(env, wf) {

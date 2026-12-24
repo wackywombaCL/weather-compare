@@ -53,7 +53,7 @@ check("Caltrans conditions: only your stretch", () => {
 const series = (t0, over = {}) => Object.fromEntries(WAYPOINTS.map(w => [w.id, Array.from({ length: 72 }, (_, i) => ({ t: t0 + i * 3600e3, temp: 50, precip: 0, snow: 0, pop: 0, code: 1, wind: 8, gust: 15, vis: 10, ...(over[w.id] || {}) }))]));
 check("drive outlook: fog, wind, snow", () => {
   const t0 = startOf(TRIP.depart, 0), start = startOf(TRIP.depart, TRIP.departHour);
-  assert.equal(start, Date.parse("2026-12-27T16:00:00Z"));
+  assert.equal(start, Date.parse("2026-12-27T17:00:00Z"));
   const clear = driveOutlook(series(t0), start);
   assert.equal(clear.level, 0); assert.equal(clear.items.length, WAYPOINTS.length);
   assert.ok(clear.arrive > start + 9 * 3600e3 && clear.arrive < start + 10.5 * 3600e3, "arrive after ~9½ hours");
@@ -68,7 +68,7 @@ check("drive outlook: fog, wind, snow", () => {
   const back = driveTimes(startOf(TRIP.ret, TRIP.retHour), true);
   assert.equal(back[0].w.id, "vegas"); assert.equal(back.at(-1).w.id, "napa"); assert.ok(back[1].at > back[0].at);
   assert.deepEqual(tripDays(), ["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30"]); assert.deepEqual(driveDays(), ["2026-12-27", "2026-12-30"]);
-  assert.equal(hourLabel(6.5), "6:30am"); assert.equal(hourLabel(10), "10am");
+  assert.equal(hourLabel(7.5), "7:30am"); assert.equal(hourLabel(10), "10am");
   assert.equal(dayWeather(series(t0).napa.slice(0, 5)), null);
 });
 check("road alerts", () => {
@@ -98,9 +98,9 @@ check("morning update", () => {
   const b = buildBrief({ wx, nws, roads, today: "2026-12-26" });
   assert.match(b.title, /^Vegas trip: closure on the route - leaving tomorrow/);
   assert.equal(b.level, 3);
-  assert.match(b.lines[0], /^⚠️ Sun 27 \(drive there, leaving Napa 8am, arrive about \d/);
+  assert.match(b.lines[0], /^⚠️ Sun 27 \(drive there, leaving Napa 9am, arrive about \d/);
   assert.ok(b.lines.some(l => /^ {3}\d.* Stockton: dense fog/.test(l)), "fog with the time you'd be there");
-  assert.ok(b.lines.some(l => /^⚠️ Wed 30 \(drive home, leaving Las Vegas 10am/.test(l)));
+  assert.ok(b.lines.some(l => /^⚠️ Wed 30 \(drive home, leaving Las Vegas 9am/.test(l)));
   assert.ok(b.lines.some(l => /^Las Vegas: .*Mon 28 50°\/50° sunny/.test(l)));
   assert.ok(b.lines.some(l => /^Roads now: CLOSED: I-15: Is closed from Baker/.test(l) && /I-15 chain controls R-2/.test(l)));
   const quiet = buildBrief({ wx: { by: series(t0), sun: {} }, nws: null, roads: { text: {}, chain: null }, today: "2026-12-27", pre: true });
