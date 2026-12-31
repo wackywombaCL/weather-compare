@@ -19,7 +19,6 @@ export const RAIN_EXTRA = { vallejo: [{ id: "KCCR", name: "Concord airport", lat
 export const NOW_STATIONS = {
   vallejo: LOCAL_STATIONS.vallejo,
   napa: [{ id: "KAPC", name: "Napa County Airport", lat: 38.213, lon: -122.28 }],
-  vegas: [{ id: "KLAS", name: "Harry Reid Airport", lat: 36.0719, lon: -115.1634 }],
 };
 
 // Mean of the values after dropping any more than `tol` from the median (one bad sensor can't skew it).

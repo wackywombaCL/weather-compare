@@ -106,7 +106,7 @@ function currentLoc() {
   return acc.loc;
 }
 const locsFor = l => l === "both" ? HOME_LOCS : [l];
-const locName = id => id === "vegas" ? "Vegas" : PRESETS[id]?.name.replace(", CA", "") || id;
+const locName = id => PRESETS[id]?.name.replace(/, [A-Z]{2}$/, "") || id;
 
 // ---------- Render ----------
 export function renderAccuracy() {

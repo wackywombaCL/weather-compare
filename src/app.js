@@ -441,7 +441,7 @@ function renderBest() {
   el.innerHTML = `
     <div class="best-hero">
       <div class="best-main">
-        <div class="best-kicker">Best forecast · today${ownScores() ? "" : " · tuned on Vallejo + Napa"}${trackedLocs() && !ownScores() ? ` until Vegas has ${BEST_MIN_DAYS} scored days (${fullDays(days, trackedLocs()).size} so far)` : ""}</div>
+        <div class="best-kicker">Best forecast · today${ownScores() ? "" : " · tuned on Vallejo + Napa"}${trackedLocs() && !ownScores() ? ` until ${esc(PRESETS[state.loc.id]?.name.replace(/, [A-Z]{2}$/, "") || "this town")} has ${BEST_MIN_DAYS} scored days (${fullDays(days, trackedLocs()).size} so far)` : ""}</div>
         <div class="best-temps"><span class="i" aria-hidden="true">${wicon(t.cat, night && isNum(cur))}</span>${isNum(cur) ? `<span class="hi" title="${esc(nowTitle)}">${T(cur)}</span><span class="hl"><span title="Today's high">↑ ${T(t.hi)}</span><span title="Today's low">↓ ${T(t.lo)}</span></span>` : `<span class="hi">${T(t.hi)}</span><span class="lo">${T(t.lo)}</span>`}</div>
         <div class="cond">${esc(catLabel(t.cat, false))}${isNum(cur) ? " today" : ""}${sure(t, true) ? " · " + sure(t, true) : ""}</div>
         ${climo}
@@ -788,8 +788,8 @@ $("settings").addEventListener("close", () => {
 });
 
 // ---------- Tabs ----------
-const TABS = { forecast: ["tabForecast", "viewForecast"], accuracy: ["tabAccuracy", "viewAccuracy"], climate: ["tabClimate", "viewClimate"], trip: ["tabTrip", "viewTrip"], radar: ["tabRadar", "viewRadar"], nfl: ["tabNFL", "viewNFL"], stadiums: ["tabStadiums", "viewStadiums"] };
-let radarMod = null, nflMod = null, stMod = null, tripMod = null;
+const TABS = { forecast: ["tabForecast", "viewForecast"], accuracy: ["tabAccuracy", "viewAccuracy"], climate: ["tabClimate", "viewClimate"], radar: ["tabRadar", "viewRadar"], nfl: ["tabNFL", "viewNFL"], stadiums: ["tabStadiums", "viewStadiums"] };
+let radarMod = null, nflMod = null, stMod = null;
 function showTab(name) {
   if (!TABS[name]) name = "forecast";
   for (const [k, [tab, view]] of Object.entries(TABS)) { $(tab).setAttribute("aria-selected", String(k === name)); $(view).hidden = k !== name; }
@@ -799,7 +799,6 @@ function showTab(name) {
   if (name === "accuracy") renderAccuracy();
   else if (name === "forecast") renderAll();
   if (name === "climate") showClimate();
-  if (name === "trip") (tripMod ||= import("./tripview.js")).then(m => m.showTrip());
   if (name === "radar") (radarMod ||= import("./radar.js")).then(m => m.showRadar());
   if (name === "nfl") (nflMod ||= import("./nfl.js")).then(m => m.showNFL());
   if (name === "stadiums") (stMod ||= import("./stadiumsview.js")).then(m => m.showStadiums());
@@ -814,8 +813,8 @@ function setLocation(loc) {
   loadAll();
 }
 document.querySelectorAll(".preset").forEach(b => b.addEventListener("click", () => setLocation({ ...PRESETS[b.dataset.preset] })));
-$("refreshBtn").addEventListener("click", () => { loadAll(true); initAccuracy().then(renderAll); initClimate(true).then(() => { renderAll(); renderClimate(); }); if (!$("viewNFL").hidden) nflMod?.then(m => m.showNFL(true)); if (!$("viewStadiums").hidden) stMod?.then(m => m.showStadiums(true)); if (!$("viewTrip").hidden) tripMod?.then(m => m.showTrip(true)); });
-$("unitBtn").addEventListener("click", () => { state.units = state.units === "F" ? "C" : "F"; store.set("wc.units", state.units); renderAll(); renderAccuracy(); renderClimate(); tripMod?.then(m => m.renderTrip()); });
+$("refreshBtn").addEventListener("click", () => { loadAll(true); initAccuracy().then(renderAll); initClimate(true).then(() => { renderAll(); renderClimate(); }); if (!$("viewNFL").hidden) nflMod?.then(m => m.showNFL(true)); if (!$("viewStadiums").hidden) stMod?.then(m => m.showStadiums(true)); });
+$("unitBtn").addEventListener("click", () => { state.units = state.units === "F" ? "C" : "F"; store.set("wc.units", state.units); renderAll(); renderAccuracy(); renderClimate(); });
 document.querySelectorAll("#avgMode button").forEach(b => b.addEventListener("click", () => { state.avgMode = b.dataset.mode; store.set("wc.avgMode", state.avgMode); renderAll(); }));
 $("geoBtn").addEventListener("click", () => {
   if (!navigator.geolocation) return alert("Location isn't available in this browser.");

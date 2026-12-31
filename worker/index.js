@@ -49,13 +49,11 @@ const REPO = "wackywombaCL/weather-compare";
 export function dueJobs(d) {
   const h = d.getUTCHours(), m = d.getUTCMinutes() - d.getUTCMinutes() % 5, dow = d.getUTCDay();
   const jobs = ["lightning.yml"];                                        // storms + NFL alerts: every 5 min
-  if (m === 10 || m === 40) jobs.push("widget.yml");                     // widget, roads, chain alerts, trip backstop
+  if (m === 10 || m === 40) jobs.push("widget.yml");                     // phone widget feed
   if (m === 45) jobs.push("stadiums.yml");                               // hourly
   if (m === 15 && h % 2 === 0) jobs.push("nfl.yml");                     // every 2 hours
   if (m === 35 && dow === 2 && (h === 7 || h === 8)) jobs.push("nfl.yml"); // Tuesday 12:35am Pacific roll-over
   if (m === 5 && [13, 14, 15, 16, 18].includes(h)) jobs.push("daily.yml"); // 6am Pacific forecast + retries
-  if (m === 30 && h === 17) jobs.push("trip.yml");                       // 9:30am PST trip update
-  if (m === 30 && h === 15) jobs.push("trip.yml");                       // 7:30am PST pre-drive update (driving days; the script decides)
   return jobs;
 }
 async function dispatch(env, wf) {
