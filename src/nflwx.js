@@ -13,7 +13,7 @@ export const LIMITS = {
   wind:  { note: 15,   sig: 20, gustNote: 25, gustSig: 35 },   // mph
   cold:  { note: 32,   sig: 15 },                    // feels-like °F
   heat:  { note: 90,   sig: 100 },                   // feels-like °F
-  fog:   { note: 1600, sig: 400 },                   // visibility, metres (~1 mile / ~1/4 mile)
+  fog:   { note: 5280, sig: 1320 },                  // visibility, feet (1 mile / 1/4 mile); Open-Meteo sends feet with imperial units
   field: { note: 0.5,  sig: 1.25 },                  // rain (in) in the 48 h before kickoff
 };
 const VARS = "temperature_2m,apparent_temperature,precipitation,precipitation_probability,snowfall,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,relative_humidity_2m,visibility";
@@ -28,6 +28,8 @@ export async function fetchStadiumWeather(lat, lon) {
   });
   const j = await getJSON("https://api.open-meteo.com/v1/forecast?" + q, { tries: 2 });
   const h = j.hourly || {};
+  // Visibility comes back in feet with the imperial units above; convert if it is ever metres.
+  const visScale = /^m$|metre|meter/i.test(j.hourly_units?.visibility || j.hourly_units?.visibility_best_match || "") ? 3.28084 : 1;
   const pick = (name, m) => h[`${name}_${m}`] ?? (m === "best_match" ? h[name] : undefined);
   const models = {};
   for (const m of NFL_MODELS) {
@@ -35,9 +37,29 @@ export async function fetchStadiumWeather(lat, lon) {
     if (!T || !T.some(isNum)) continue;
     const col = n => pick(n, m) || [];
     const [F, Q, P, S, C, W, G, D, RH, V] = ["apparent_temperature", "precipitation", "precipitation_probability", "snowfall", "weather_code", "wind_speed_10m", "wind_gusts_10m", "wind_direction_10m", "relative_humidity_2m", "visibility"].map(col);
-    models[m] = (h.time || []).map((t, i) => [t * 1000, { temp: T[i], feels: F[i], qpf: Q[i], pop: P[i], snow: S[i], code: C[i], wind: W[i], gust: G[i], wdir: D[i], rh: RH[i], vis: V[i] }]);
+    models[m] = (h.time || []).map((t, i) => [t * 1000, { temp: T[i], feels: F[i], qpf: Q[i], pop: P[i], snow: S[i], code: C[i], wind: W[i], gust: G[i], wdir: D[i], rh: RH[i], vis: isNum(V[i]) ? V[i] * visScale : V[i] }]);
   }
-  return { tz: j.timezone, models };
+  return { tz: j.timezone, models: dropDuplicateModels(models) };
+}
+
+// At US stadiums Open-Meteo's own blend (best_match) is the GFS run, value for value. Keeping both
+// counts GFS twice in the best blend, the model-agreement count and the accuracy tables, so the
+// copy is dropped. Abroad (London, Munich, ...) best_match differs and is kept.
+export function dropDuplicateModels(models) {
+  const a = models?.best_match, b = models?.gfs_seamless;
+  if (!a || !b) return models;
+  const mb = new Map(b);
+  let same = 0, diff = 0;
+  for (const [t, h] of a) {
+    const g = mb.get(t);
+    if (!g) continue;
+    for (const k of ["temp", "wind", "qpf"]) {
+      if (!isNum(h?.[k]) && !isNum(g?.[k])) continue;
+      if (isNum(h?.[k]) && isNum(g?.[k]) && Math.abs(h[k] - g[k]) < 1e-6) same++; else diff++;
+    }
+  }
+  if (same >= 24 && diff === 0) delete models.best_match;
+  return models;
 }
 
 // Saved game forecasts (data/stadiums/games.json, written by scripts/stadiums.mjs).
@@ -46,7 +68,7 @@ export function unpackGameRows(saved) {
   const models = {};
   for (const [m, c] of Object.entries(saved?.models || {}))
     models[m] = c.temp.map((_, i) => [c.t0 + i * H, Object.fromEntries(GAME_FIELDS.map(f => [f, c[f]?.[i] ?? null]))]);
-  return { tz: saved?.tz, models };
+  return { tz: saved?.tz, models: dropDuplicateModels(models) };
 }
 
 // The 5 forecast hours for a game: 1 h before kickoff, the 3-hour game, 1 h for overtime.
@@ -54,7 +76,7 @@ export const gameSlots = kick => { const h0 = Math.floor(kick / H) * H - H; retu
 export function gameWeather(wx, kick) {
   const slots = gameSlots(kick);
   // Main line: the stadium's best blend (from daily tracking) when there is one.
-  const main = new Map(wx.models.best || wx.models.best_match || Object.values(wx.models)[0] || []);
+  const main = new Map(wx.models.best || wx.models.best_match || wx.models.gfs_seamless || Object.values(wx.models)[0] || []);
   const win = slots.map(t => main.get(t));
   // Rain in the 48 h before kickoff: the full-day rain blend when there is one (see stadiumskill.js).
   const pre = wx.bestRain ? new Map(wx.bestRain) : main;

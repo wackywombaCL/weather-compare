@@ -15,7 +15,8 @@ import { addBest } from "../src/stadiumskill.js";
 import { fetchStadiumWeather, gameWeather, H } from "../src/nflwx.js";
 
 export const LEADS = [{ id: "48h", hours: 48 }, { id: "24h", hours: 24 }, { id: "3h", hours: 3 }];
-const LOCK_WINDOW = 3 * H;          // lock any time in the 3 hours after the lead time (GitHub runs can be late)
+// Lock as soon as a run lands after the lead time, up to the next lead time (or kickoff): GitHub's
+// scheduled runs can be hours late, and a late lock beats none. The actual lock time is saved in "at".
 const VERIFY_AFTER = 6 * H;         // after kickoff
 const GIVE_UP_AFTER = 4 * 24 * H;   // stop trying to verify after this
 const r1 = v => isNum(v) ? Math.round(v * 10) / 10 : null;
@@ -112,7 +113,7 @@ export async function run({ dataDir, now = Date.now(), log = console.log } = {})
     const st = findStadium(g.venue?.name);
     if (!st || st.roof !== "open") continue;
     const kick = Date.parse(g.date);
-    const due = LEADS.filter(L => now >= kick - L.hours * H && now < Math.min(kick, kick - L.hours * H + LOCK_WINDOW));
+    const due = LEADS.filter((L, i) => now >= kick - L.hours * H && now < kick - (LEADS[i + 1]?.hours ?? 0) * H);
     if (!due.length) continue;
     const file = path.join(gamesDir, `${g.id}.json`);
     const rec = await readJSON(file, { id: g.id, date: g.date, short: g.short, home: g.home?.abbr, away: g.away?.abbr, week: sched.week,

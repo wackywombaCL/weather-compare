@@ -25,6 +25,7 @@ setRequestInit({ headers: { "User-Agent": "weather-compare/1.0 (github.com/wacky
 const parts = t => Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "numeric", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(t).map(p => [p.type, p.value]));
 const p = parts(now), mins = +p.hour * 60 + +p.minute, day = p.weekday, date = `${p.year}-${p.month}-${p.day}`;
 const kickTxt = t => new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" }).format(t).replace(":00", "").replace(" AM", "am").replace(" PM", "pm");
+// Each window stays open until the next one starts, so a run that GitHub starts late still sends it.
 const within = (start, len = 45) => mins >= start && mins < start + len;
 
 const state = JSON.parse(await readFile(STATE, "utf8").catch(() => "{}"));
@@ -35,12 +36,12 @@ const games = (sched.games || []).filter(g => g.status?.state === "pre");
 
 // Which alerts are due right now?
 const due = [];
-if (day === "Sat" && within(20 * 60)) due.push({ key: `sat-${date}`, title: "NFL weekend weather", pick: g => Date.parse(g.date) > now && Date.parse(g.date) - now < 3 * 24 * 3600e3 });
-if (day === "Sun" && within(9 * 60)) due.push({ key: `sun-am-${date}`, title: "NFL Sunday weather", pick: g => Date.parse(g.date) > now && parts(Date.parse(g.date)).weekday === "Sun" });
-if (day === "Sun" && within(12 * 60 + 45)) due.push({ key: `sun-pm-${date}`, title: "NFL afternoon weather", pick: g => { const k = Date.parse(g.date); const q = parts(k); return k > now && q.weekday === "Sun" && +q.hour >= 13; } });
+if (day === "Sat" && within(20 * 60, 4 * 60)) due.push({ key: `sat-${date}`, title: "NFL weekend weather", pick: g => Date.parse(g.date) > now && Date.parse(g.date) - now < 3 * 24 * 3600e3 });
+if (day === "Sun" && within(9 * 60, 3 * 60 + 45)) due.push({ key: `sun-am-${date}`, title: "NFL Sunday weather", pick: g => Date.parse(g.date) > now && parts(Date.parse(g.date)).weekday === "Sun" });
+if (day === "Sun" && within(12 * 60 + 45, 4 * 60)) due.push({ key: `sun-pm-${date}`, title: "NFL afternoon weather", pick: g => { const k = Date.parse(g.date); const q = parts(k); return k > now && q.weekday === "Sun" && +q.hour >= 13; } });
 for (const g of games) {
   const k = Date.parse(g.date), wd = parts(k).weekday;
-  if ((wd === "Thu" || wd === "Sat") && k - now <= 75 * 60e3 && k - now > 15 * 60e3)
+  if ((wd === "Thu" || wd === "Sat") && k - now <= 75 * 60e3 && k - now > 5 * 60e3)
     due.push({ key: `pre-${g.id}`, title: `NFL pregame weather: ${g.short}`, pick: x => x.id === g.id });
 }
 const todo = due.filter(d => !state.sent[d.key]);
@@ -56,7 +57,7 @@ async function check(g) {
   if (!cache.has(key)) cache.set(key, await fetchStadiumWeather(st.lat, st.lon).catch(e => { console.log("forecast failed", st.name, e.message); return null; }));
   const wx = cache.get(key);
   if (!wx) return null;
-  if (!wx.models.best) addBest(wx, skill, stadiumKey(st));   // best blend from the daily stadium tracking
+  if (!wx.models.best) addBest(wx, skill, stadiumKey(st), now);   // best blend from the daily stadium tracking
   const gw = gameWeather(wx, Date.parse(g.date));
   const sig = flagsFor(gw.win, gw.before, st).filter(f => f.lvl === "sig");
   return sig.length ? { g, st, sig, agree: modelAgreement(gw.byModel) } : null;
